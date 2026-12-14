@@ -15,3 +15,8 @@ To resume, check the authorized repository with `git fetch origin --tags`, `git 
 - Xvfb with X authentication passed xdpyinfo. Korean OCR data enumerated successfully.
 - Three parser tests passed. The separate private fixture returned 11 entries with 8 linked to 7. This verifies parsing only. The supplied translation stays outside public history.
 - Git push of the empty baseline was denied (403). Awaiting connector repository selection and retry authorization. Commits remain local.
+
+## Electron transport
+
+- Standalone Electron 41.0.2, verified with the npm distribution checksum, opened an isolated sandboxed test renderer on Xvfb. The loopback CDP probe saw one canvas, no TypeR globals, and the session directory was cleaned. Test passed in 1.243 seconds.
+- This is a test window only. No TypeR executable or verified editing interface is available. The bridge supports discovery only. No guessed methods are called.
