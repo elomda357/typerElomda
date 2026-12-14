@@ -20,3 +20,9 @@ To resume, check the authorized repository with `git fetch origin --tags`, `git 
 
 - Standalone Electron 41.0.2, verified with the npm distribution checksum, opened an isolated sandboxed test renderer on Xvfb. The loopback CDP probe saw one canvas, no TypeR globals, and the session directory was cleaned. Test passed in 1.243 seconds.
 - This is a test window only. No TypeR executable or verified editing interface is available. The bridge supports discovery only. No guessed methods are called.
+
+## Detection assistance
+
+- Tested tiled Korean Tesseract OCR, contour analysis, distance-based connected body separation, reading order, conservative proposals and review flags on generated graphics.
+- Initial OCR missed the colored background lettering. A second adaptive contrast analysis pass recovered the location. The 720 × 2640 synthetic strip produced four enclosed proposals and one outside region flagged for review. OCR text on the background was inaccurate. No pixels cleaned or typeset.
+- Seven parser/detector tests passed with Korean data, excluding the separately exercised Electron test. Real manhwa detection accuracy is unknown.
