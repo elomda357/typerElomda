@@ -1,0 +1,37 @@
+from unittest import TestCase
+from src.script import parse
+
+
+class ScriptTests(TestCase):
+    def test_unicode_and_relationships(self):
+        script = '\ufeffPage 1\n## skip\n"": It’s “A”...\nand B!\n\n//: …\n//: Yes.\nPage 2\nST: Hey!'
+        pages = parse(script)
+        self.assertEqual(pages[1][0].text, "It’s “A”...\nand B!")
+        self.assertEqual([x.previous for x in pages[1]], [None, 1, 2])
+        self.assertEqual(pages[2][0].index, 1)
+        self.assertEqual(pages[2][0].prefix, "PH:")
+
+    def test_markers(self):
+        for markers in [
+            ['"":', "():", "::", "[]:", "ST:", "OT:"],
+            ["B:", "P:", "I:", "C:", "PH:", "HB:"],
+        ]:
+            entries = parse("\n".join(f"{m} Hello" for m in markers))[1]
+            self.assertEqual(
+                [e.prefix for e in entries], ["B:", "P:", "I:", "C:", "PH:", "HB:"]
+            )
+            self.assertEqual([e.text for e in entries], ["Hello"] * 6)
+        self.assertEqual(parse(":: hello\n//: there")[1][1].prefix, "I:")
+
+    def test_invalid(self):
+        for source in [
+            "## only",
+            "//: hi",
+            "B:\nP: hi",
+            "B: a\nZZ: b",
+            "Page 2\nPage 1",
+            "Page 0",
+            "B: a\nPage 2\n//: b",
+        ]:
+            with self.subTest(source=source), self.assertRaises(ValueError):
+                parse(source)

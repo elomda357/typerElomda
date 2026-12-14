@@ -9,3 +9,9 @@
 - Native TypeR work and visual acceptance are blocked on the actual package, original profile, licensed fonts and raw chapter. No sample export or native results yet.
 
 To resume, check the authorized repository with `git fetch origin --tags`, `git lfs pull` and `gh release list`. Verify assets and licensing before launching the application.
+
+## Translation parsing and display
+
+- Xvfb with X authentication passed xdpyinfo. Korean OCR data enumerated successfully.
+- Three parser tests passed. The separate private fixture returned 11 entries with 8 linked to 7. This verifies parsing only. The supplied translation stays outside public history.
+- Git push of the empty baseline was denied (403). Awaiting connector repository selection and retry authorization. Commits remain local.

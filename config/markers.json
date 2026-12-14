@@ -1,0 +1,16 @@
+{
+  "\"\":": ["dialogue", "B:"],
+  "\"\"\":": ["dialogue", "B:"],
+  "():": ["thought", "P:"],
+  "::": ["shout", "I:"],
+  "[]:": ["narration", "C:"],
+  "ST:": ["small", "PH:"],
+  "OT:": ["outside", "HB:"],
+  "//:": ["continuation", null],
+  "B:": ["dialogue", "B:"],
+  "P:": ["thought", "P:"],
+  "C:": ["narration", "C:"],
+  "I:": ["shout", "I:"],
+  "PH:": ["small", "PH:"],
+  "HB:": ["outside", "HB:"]
+}
