@@ -1,6 +1,10 @@
 # Engineering checkpoints
 
-## Current state · 2026-12-15 UTC
+## Final private proof · 2026-12-15 UTC
+
+A single unattended run on the actual 12-page chapter took 448.803 seconds. All 12 PNGs and PSDs exported and 128 of 130 entries were placed. Two effects stay in Korean. Exit 3 and the partial status are intentional. The final 28-test suite passed in 28.936 seconds, including the two-page isolated proof and packaging regression. Ruff and node syntax checks passed. See [chapter evidence](docs/chapter-proof.md) and the [CLI instructions](README.md). The PR remains in draft pending safe artwork reconstruction. The private deliverables are outside Git.
+
+## Earlier checkpoints · 2026-12-15 UTC
 
 The original application has been retrieved and launched. The native pipeline, reproducible fixture generator, tests and documentation are on the GitHub feature branch. Earlier access issues below are historical. See [QA](docs/QA.md) for the completed four-page run and [README](README.md) for reproduction commands. Real-chapter validation has started. The four private draft assets passed SHA-256 verification. The DOCX produced 130 entries on 12 pages. Page 1 completed in 26.732 seconds with six TypeR text layers, exact external faces, a full-resolution PNG, PSD reopen and zero changes outside the proposed balloon contours relative to the native JPEG decode. Other pages are under review.
 
