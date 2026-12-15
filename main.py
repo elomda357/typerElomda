@@ -104,6 +104,16 @@ def arguments(argv):
         action="store_true",
         help="exclude textured dark balloons in proofs",
     )
+    parser.add_argument(
+        "--outlined-notes",
+        action="store_true",
+        help="try to locate isolated outlined ST notes on simple backgrounds",
+    )
+    parser.add_argument(
+        "--isolate-pages",
+        action="store_true",
+        help="restart TypeR for each page, harmonize per page to bound memory",
+    )
     parser.add_argument("--markers", type=Path, default=DEFAULT_MARKERS)
     parser.add_argument("--config", type=Path, default=DEFAULT_DETECTION)
     parser.add_argument(
@@ -339,6 +349,8 @@ def main(argv=None):
             cfg = settings(args.config)
             if args.balloons_only:
                 cfg["balloons_only"] = 1
+            if args.outlined_notes:
+                cfg["outlined_notes"] = 1
             if args.proof:
                 cfg["proof"] = 1
                 if args.preserve_textures:

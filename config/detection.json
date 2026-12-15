@@ -16,5 +16,7 @@
   "paper_threshold": 238,
   "ink_threshold": 170,
   "dark_threshold": 238,
-  "dark_ink_threshold": 170
+  "dark_ink_threshold": 170,
+  "texture_threshold": 150,
+  "texture_ink_threshold": 83
 }

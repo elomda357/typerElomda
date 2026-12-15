@@ -22,6 +22,22 @@ def analyze(im, entries, cfg, folder, debug=False):
         from .balloons import title_pair
 
         detected = sorted(detected + title_pair(im), key=lambda r: r.text[1])
+    if entries and cfg.get("proof") and cfg.get("balloons_only"):
+        from .balloons import outlined_shouts
+
+        enclosed = [e for e in entries if e.kind not in {"small", "effect", "outside"}]
+        if len(enclosed) == len(detected) + 1 and any(
+            e.kind == "shout" for e in enclosed
+        ):
+            markers = outlined_shouts(im, detected)
+            if len(markers) == 1:
+                detected = sorted(detected + markers, key=lambda r: r.text[1])
+    if entries and cfg.get("outlined_notes"):
+        from .balloons import outlined_notes
+
+        detected = sorted(
+            detected + outlined_notes(im, entries, detected), key=lambda r: r.text[1]
+        )
     if entries is None:
         regions = (
             detected
@@ -31,6 +47,28 @@ def analyze(im, entries, cfg, folder, debug=False):
         entries, pairs, issues = [], [], []
     else:
         regions, pairs, issues = match(entries, detected, cfg)
+    if (
+        entries
+        and not pairs
+        and cfg.get("proof")
+        and cfg.get("balloons_only")
+        and cfg["dark_threshold"] > cfg["texture_threshold"]
+        and any(r.evidence == "dark" for r in regions)
+    ):
+        # Retry only if connected structure and independently located display
+        # lettering support the alternate segmentation. No fitting to counts.
+        textured = dict(
+            cfg,
+            dark_threshold=cfg["texture_threshold"],
+            dark_ink_threshold=cfg["texture_ink_threshold"],
+        )
+        alternate = detect(im, textured)
+        markers = outlined_shouts(im, alternate)
+        if len(markers) == 1 and any(r.group and r.textured for r in alternate):
+            trial = sorted(alternate + markers, key=lambda r: r.text[1])
+            test_regions, test_pairs, test_issues = match(entries, trial, cfg)
+            if test_pairs:
+                regions, pairs, issues = test_regions, test_pairs, test_issues
     if cfg.get("preserve_textures"):
         safe = []
         for pair in pairs:

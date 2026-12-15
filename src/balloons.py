@@ -222,3 +222,125 @@ def title_pair(image):
         if len(boxes) == 2:
             found.extend(boxes)
     return found if len(found) == 2 else []
+
+
+def outlined_shouts(image, regions):
+    """Locate large white display lettering with a red outline for review only."""
+    width = image.width
+    threshold = width * 0.065
+    result = []
+    for a, b in zip(regions, regions[1:]):
+        if a.evidence != "dark" or b.evidence != "dark":
+            continue
+        top, bottom = a.text[3], b.text[1]
+        if bottom - top < width * 0.75:
+            continue
+        pixels = np.asarray(image.crop((0, top, width, bottom)))
+        red = np.uint8(
+            (pixels[:, :, 0] > 165) & (pixels[:, :, 1] < 100) & (pixels[:, :, 2] < 100)
+        )
+        if red.sum() < width**2 * 0.01:
+            continue
+        white = np.uint8(pixels.min(axis=2) > 228)
+        _, labels, stats, _ = cv.connectedComponentsWithStats(white)
+        boxes = []
+        pad = max(2, round(width * 0.011))
+        for i, (x, y, w, h, area) in enumerate(stats[1:], 1):
+            if min(w, h) < threshold or max(w, h) > 0.55 * width or area < w * h * 0.1:
+                continue
+            crop = np.s_[max(0, y - pad) : y + h + pad, max(0, x - pad) : x + w + pad]
+            part = np.uint8(labels[crop] == i)
+            ring = cv.dilate(part, np.ones((2 * pad + 1,) * 2, np.uint8)) - part
+            if (ring * red[crop]).sum() > 0.25 * ring.sum():
+                boxes.append((int(x), top + int(y), int(x + w), top + int(y + h)))
+        if len(boxes) < 3:
+            continue
+        x, y, u, v = zip(*boxes)
+        left, t, right, base = min(x), min(y), max(u), max(v)
+        if base - t < 0.6 * width:
+            continue
+        bounds = (left, t, right, base)
+        result.append(
+            Region(
+                bounds,
+                bounds,
+                [(left, t), (right, t), (right, base), (left, base)],
+                0.8,
+                "display",
+                evidence="outlined display lettering",
+            )
+        )
+    return result
+
+
+def outlined_notes(image, entries, regions):
+    """Find one isolated dark-on-white outlined note between known balloons."""
+    notes = [i for i, e in enumerate(entries) if e.kind == "small"]
+    if (
+        len(notes) != 1
+        or len(entries) != len(regions) + 1
+        or not 0 < notes[0] < len(regions)
+    ):
+        return []
+    index = notes[0]
+    top, bottom = regions[index - 1].body[3], regions[index].body[1]
+    width = image.width
+    if bottom - top < width * 0.12:
+        return []
+    pixels = np.asarray(image.crop((0, top, width, bottom)))
+    paper = np.uint8(pixels.min(axis=2) > 231)
+    gray = cv.cvtColor(pixels, cv.COLOR_RGB2GRAY)
+    found = []
+    for contour in cv.findContours(paper, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)[0]:
+        x, y, w, h = cv.boundingRect(contour)
+        if not (
+            0.11 * width < w < 0.48 * width
+            and 0.03 * width < h < 0.12 * width
+            and 2 < w / h < 7
+        ):
+            continue
+        pad = round(0.55 * h)
+        if min(x, width - x - w, y, bottom - top - y - h) < pad:
+            continue
+        local = cv.drawContours(
+            np.zeros((h, w), np.uint8), [contour - np.array([x, y], np.int32)], 0, 1, -1
+        )
+        ink = (gray[y : y + h, x : x + w] < 100) & (local > 0)
+        if not 0.16 < ink.sum() / max(1, local.sum()) < 0.6:
+            continue
+        if cv.connectedComponents(np.uint8(ink))[0] < 5:
+            continue
+        # Protect illustrations by requiring a quiet border around the lettering.
+        context = gray[y - pad : y + h + pad, x - pad : x + w + pad]
+        ring = cv.dilate(np.pad(local, pad), np.ones((13, 13), np.uint8)) == 0
+        if (
+            not ring.any()
+            or np.percentile(np.abs(context[ring] - np.median(context[ring])), 95) > 28
+        ):
+            continue
+        spans = []
+        for j, row in enumerate(local):
+            cols = np.flatnonzero(row)
+            if cols.size:
+                spans.append(
+                    (
+                        x + int(cols[0]),
+                        y + top + j,
+                        x + int(cols[-1]) + 1,
+                        y + top + j + 1,
+                    )
+                )
+        a, b, c, d = x - pad, y + top - pad, x + w + pad, y + top + h + pad
+        found.append(
+            Region(
+                (x, top + y, x + w, top + y + h),
+                (a, b, c, d),
+                [(a, b), (c - 1, b), (c - 1, d - 1), (a, d - 1)],
+                0.8,
+                "small",
+                evidence="outlined note",
+                spans=spans,
+                textured=True,
+            )
+        )
+    return found if len(found) == 1 else []

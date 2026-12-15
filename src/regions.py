@@ -13,7 +13,9 @@ class Region:
     body: Box
     outline: list[tuple[int, int]]
     confidence: float
-    category: Literal["bubble", "rectangle", "outside", "sfx", "unknown", "title"]
+    category: Literal[
+        "bubble", "rectangle", "outside", "sfx", "unknown", "title", "display", "small"
+    ]
     group: int | None = None
     evidence: str = ""
     anchor: tuple[float, float] | None = None
@@ -71,6 +73,8 @@ def match(entries: list[Entry], regions: list[Region], cfg: dict):
         ):
             issues.append(f"region {i}: overlapping text or repeated body")
     skip = {"small", "outside", "effect"}
+    if any(r.category == "small" for r in regions):
+        skip.remove("small")
     if not any(r.category == "title" for r in regions):
         skip.add("title")
     if cfg.get("proof"):
@@ -127,6 +131,17 @@ def match(entries: list[Entry], regions: list[Region], cfg: dict):
                 or (e.kind == "narration") != (r.category == "rectangle")
             ):
                 issues.append(f"entry {e.index}: incompatible category for region {i}")
+            if (r.category == "small") != (e.kind == "small"):
+                issues.append(f"entry {e.index}: expected a small note")
+            if r.category == "display":
+                if not cfg.get("proof") or e.kind != "shout" or e.previous:
+                    issues.append(
+                        f"entry {e.index}: incompatible with display lettering"
+                    )
+                review.append(
+                    f"entry {e.index}: display lettering across artwork preserved"
+                )
+                continue
             linked = (
                 j > 0 and r.group is not None and candidates[j - 1][1].group == r.group
             )

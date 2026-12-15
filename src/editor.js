@@ -58,6 +58,10 @@
         return {bounds:region.body,seed:seeds[0].map(Math.floor),native:attempts,fragmented:true};
       }
     }
+    if (region.category==="small" && region.evidence==="outlined note") {
+      const i=attempts.findIndex(a=>a && a[0]<=u && a[1]<=v && a[2]>=x && a[3]>=y);
+      if(i>=0) return {bounds:region.body,seed:seeds[i].map(Math.floor),native:attempts[i],restricted:true};
+    }
     if (region.category==="title") {
       const seed=seeds[0].map(Math.floor);
       const selection=O.wandAt(...seed,"replace",false);
@@ -165,8 +169,17 @@
       for (let i=0;i<mask.length;i++) if (blocked[i]) source[i]=0;
       ensure(source.some(Boolean),"No safe dark donors for inpainting");
     }
+    if (item.region.category==="small") {
+      for (let i=0;i<mask.length;i++) if (Math.max(data[i*4],data[i*4+1],data[i*4+2])<110 || Math.min(data[i*4],data[i*4+1],data[i*4+2])>225) source[i]=0;
+    }
     const output=await TypeRInpaint.inpaint({data,width,height,mask,source},{},()=>{});
     ensure(output?.length===data.length,"Invalid native inpaint result");
+    if (item.region.textured && item.region.evidence==="dark") {
+      for (let i=0;i<mask.length;i++) {
+        if (mask[i]) ensure(Math.min(output[4*i],output[4*i+1],output[4*i+2])<155,
+          "Inpainting copied bright fragments onto a dark background");
+      }
+    }
     // Forward the unmodified TypeR output to the editor's own clean layer.
     const pixels=rows(output,width,u,v,w,h);
     const colour={r:pixels[0],g:pixels[1],b:pixels[2]};
@@ -227,6 +240,9 @@
     if (item.lightOnDark && item.region.evidence==="dark" || !profile && colour && (colour.r*.299+colour.g*.587+colour.b*.114)<128) {
       ts.color={red:255,green:255,blue:255};
     }
+    const singleWord=!/\s/u.test(entry.text);
+    if (singleWord) frameWidth=Math.max(frameWidth,.88);
+    if (item.region.textured && !singleWord) frameWidth=Math.min(frameWidth,.62);
     lt.textClickPoint={horizontal:0,vertical:0};
     lt.textShape=[{textType:"box",orientation:"horizontal",box:{
       width:(r-l)*frameWidth,height:1,autoHeight:true,verticalAlign:"center"}}];
@@ -332,7 +348,8 @@
           ensure(pos>=0,"Harmonization lost a layer");
           const fitted=layers[pos].params.layerText.textStyleRange[0].textStyle.size;
           item.suggestedSize=fitted;
-          if (item.profileParams && fitted>item.originalSize) {
+          const orphan=P.layoutLayer(layers[pos],doc).lines.some(line=>/^\p{P}+$/u.test(line.runs.map(run=>run.text).join("").trim()));
+          if (item.profileParams && (fitted>item.originalSize || (orphan && fitted===item.originalSize))) {
             // Keep Studio's original profile layout when a sparse page would
             // otherwise enlarge the font beyond the publisher's preset.
             layers[pos]={...layers[pos],params:item.profileParams};

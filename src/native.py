@@ -56,6 +56,37 @@ def run_native(args, paths, pages, job, summary, log, font_dir):
             args.profile, prefixes, summary["assets"]["font_postscript_names"]
         )
         summary["assets"]["profile"]["schema_verified"] = True
+    exported = []
+    step = 1 if args.isolate_pages else len(work)
+    for offset in range(0, len(work), step):
+        exported.extend(
+            render_batch(
+                args,
+                work[offset : offset + step],
+                offset,
+                summary,
+                log,
+                font_dir,
+                styles,
+            )
+        )
+        save_json(job / "qa.json", summary)
+    package_pngs(exported, job / ("proof.zip" if partial else "chapter.zip"))
+    summary.update(
+        status="partial" if partial else "exported",
+        native_verified=True,
+        exported=True,
+        typography="TypeR JSON style properties"
+        if styles
+        else "TypeR default font and size",
+    )
+    if partial:
+        log("Partial proof only. Unassigned entries remain in matching.json")
+        return 3
+    return 0
+
+
+def render_batch(args, work, offset, summary, log, font_dir, styles):
     log("Starting TypeR under Xvfb")
     with Electron(args.typer, args.timeout, font_dir) as app:
         probe = app.probe()
@@ -66,7 +97,7 @@ def run_native(args, paths, pages, job, summary, log, font_dir):
         if styles:
             summary["loaded_styles"] = app.invoke("profile", styles)
             summary["assets"]["renderer_font_use_verified"] = True
-        for n, (path, folder, matching, tasks) in enumerate(work, 1):
+        for n, (path, folder, matching, tasks) in enumerate(work, offset + 1):
             size = app.upload(path, "open", f"page-{n:04}{path.suffix.lower()}")
             if size != matching["dimensions"]:
                 raise BridgeError("TypeR decoded page dimensions differ from input")
@@ -87,7 +118,10 @@ def run_native(args, paths, pages, job, summary, log, font_dir):
                 raise BridgeError("missing TypeR layer")
             log(f"Page {n} · TypeR masked, cleaned and committed {count} native layers")
         result = app.invoke("harmonize")
-        summary["harmonization"] = result["harmonization"]
+        if args.isolate_pages:
+            summary.setdefault("page_harmonization", []).append(result["harmonization"])
+        else:
+            summary["harmonization"] = result["harmonization"]
         log(f"Native harmonization read {result['harmonization']['read']} text layers")
         exported = []
         for index, (path, folder, matching, tasks) in enumerate(work):
@@ -114,9 +148,9 @@ def run_native(args, paths, pages, job, summary, log, font_dir):
                 not c["changed_pixels_in_body_box"] for c in qa["crops"]
             ):
                 raise BridgeError(
-                    f"Page {index + 1} failed changed-pixel validation. Inspect comparison.json"
+                    f"Page {offset + index + 1} failed changed-pixel validation. Inspect comparison.json"
                 )
-            page = summary["pages"][index]
+            page = summary["pages"][offset + index]
             page.update(
                 reopened_psd_text_layers=reopened,
                 cleaned=len(layers),
@@ -127,18 +161,6 @@ def run_native(args, paths, pages, job, summary, log, font_dir):
             )
             exported.append(png)
             log(
-                f"Page {index + 1} · PNG and PSD saved, dimensions and outside pixels verified"
+                f"Page {offset + index + 1} · PNG and PSD saved, dimensions and outside pixels verified"
             )
-    package_pngs(exported, job / ("proof.zip" if partial else "chapter.zip"))
-    summary.update(
-        status="partial" if partial else "exported",
-        native_verified=True,
-        exported=True,
-        typography="TypeR JSON style properties"
-        if styles
-        else "TypeR default font and size",
-    )
-    if partial:
-        log("Partial proof only. Unassigned entries remain in matching.json")
-        return 3
-    return 0
+    return exported
