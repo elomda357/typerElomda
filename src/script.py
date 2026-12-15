@@ -4,6 +4,8 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
+from zipfile import ZipFile
+import xml.etree.ElementTree as ET
 
 DEFAULT_MARKERS = Path(__file__).resolve().parents[1] / "config/markers.json"
 CATEGORIES = {
@@ -14,8 +16,40 @@ CATEGORIES = {
     "small",
     "outside",
     "continuation",
+    "title",
+    "effect",
+    "stress",
 }
-HEADER = re.compile(r"page\s+(\d+)\s*:?$", re.I)
+HEADER = re.compile(r"(?:page\s+|={2,}\s*p\s*)(\d+)\s*(?:dn)?\s*:?$", re.I)
+
+
+def read_script(path):
+    if path.suffix.lower() != ".docx":
+        return path.read_text(encoding="utf-8-sig")
+    with ZipFile(path) as doc:
+        try:
+            info = doc.getinfo("word/document.xml")
+        except KeyError as e:
+            raise ValueError("missing Word document part") from e
+        if info.file_size > 16 * 1024**2:
+            raise ValueError("DOCX text exceeds limit")
+        xml = doc.read(info)
+        if b"<!DOCTYPE" in xml:
+            raise ValueError("DOCTYPE forbidden in DOCX")
+        root = ET.fromstring(xml)
+    paragraphs = []
+    for p in root.findall(".//{*}p"):
+        parts = []
+        for t in p.iter():
+            tag = t.tag.split("}")[-1]
+            if tag == "t":
+                parts.append(t.text or "")
+            if tag in ("br", "cr"):
+                parts.append("\n")
+            if tag == "tab":
+                parts.append("\t")
+        paragraphs.append("".join(parts))
+    return "\n".join(paragraphs)
 
 
 @dataclass(frozen=True)
@@ -69,7 +103,7 @@ def parse(source: str, mapping=DEFAULT_MARKERS) -> dict[int, list[Entry]]:
 
     for line_no, raw in enumerate(source.lstrip("\ufeff").splitlines(), 1):
         line = raw.strip()
-        if line.startswith("##"):
+        if line.startswith("##") or line.lower() == "[title]":
             continue
         header = HEADER.fullmatch(line)
         marker = next((m for m in keys if line.startswith(m)), None)

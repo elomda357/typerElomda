@@ -31,7 +31,7 @@ from src.bridge import Electron
 from src.detect import settings, DEFAULT_DETECTION
 from src.native import run_native
 from src.report import analyze, save_json
-from src.script import parse, DEFAULT_MARKERS
+from src.script import read_script, parse, DEFAULT_MARKERS
 
 
 def arguments(argv):
@@ -80,6 +80,14 @@ def arguments(argv):
         type=float,
         default=0.76,
         help="fraction of detected body width supplied to TypeR",
+    )
+    parser.add_argument(
+        "--balloons-only",
+        action="store_true",
+        help="use bright and dark enclosed balloon detection",
+    )
+    parser.add_argument(
+        "--page", type=int, help="process one page of a chapter, numbered from one"
     )
     parser.add_argument("--markers", type=Path, default=DEFAULT_MARKERS)
     parser.add_argument("--config", type=Path, default=DEFAULT_DETECTION)
@@ -221,6 +229,12 @@ def process(args, pages, cfg, info, font_dir):
         with files(args.input, IMAGES) as paths:
             if any(n > len(paths) for n in pages):
                 raise ValueError("script includes a page beyond the input chapter")
+            if args.page is not None:
+                if not 1 <= args.page <= len(paths):
+                    raise ValueError("page outside chapter")
+                summary["source_page"] = args.page
+                paths = [paths[args.page - 1]]
+                pages = {1: pages.get(args.page, [])}
             review = False
             for number, path in enumerate(paths, 1):
                 folder = job / f"page-{number:04}"
@@ -303,11 +317,13 @@ def main(argv=None):
                 script = check(args.translation)
                 if script.stat().st_size > 16 * 1024**2:
                     raise ValueError("script exceeds 16 MiB")
-                pages = parse(script.read_text(encoding="utf-8-sig"), args.markers)
+                pages = parse(read_script(script), args.markers)
                 info["translation_counts"] = {
                     n: len(lines) for n, lines in pages.items()
                 }
             cfg = settings(args.config)
+            if args.balloons_only:
+                cfg["balloons_only"] = 1
             if args.doctor:
                 return doctor(info, args)
             if args.probe:

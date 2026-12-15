@@ -66,12 +66,18 @@ def run_native(args, paths, pages, job, summary, log, font_dir):
             size = app.upload(path, "open", f"page-{n:04}{path.suffix.lower()}")
             if size != matching["dimensions"]:
                 raise BridgeError("TypeR decoded page dimensions differ from input")
+            if path.suffix.lower() in {".jpg", ".jpeg", ".webp"}:
+                app.download(folder / "decoded.png", "png")
             page = summary["pages"][n - 1]
             if args.temizle:
                 log(f"Page {n} · TypeR native network detection")
                 page["detector"] = app.invoke("detect", max(1, args.timeout - 5) * 1000)
             else:
-                page["detector"] = {"source": "local OCR"}
+                page["detector"] = {
+                    "source": "local balloon geometry"
+                    if args.balloons_only
+                    else "local OCR"
+                }
             count = app.invoke("edit", tasks, args.frame_width)
             if count != len(tasks):
                 raise BridgeError("missing TypeR layer")
@@ -92,7 +98,13 @@ def run_native(args, paths, pages, job, summary, log, font_dir):
             reopened = app.upload(psd, "readback", f"verification-{index}.psd")
             if reopened != len(layers):
                 raise BridgeError("PSD layer verification failed")
-            qa = inspect_export(path, png, matching, folder / "comparison")
+            baseline = folder / "decoded.png"
+            qa = inspect_export(
+                baseline if baseline.exists() else path,
+                png,
+                matching,
+                folder / "comparison",
+            )
             save_json(folder / "native.json", layers)
             if qa["outside_proposed_bodies"] or any(
                 not c["changed_pixels_in_body_box"] for c in qa["crops"]

@@ -19,7 +19,11 @@ def save_json(path: Path, data):
 def analyze(im, entries, cfg, folder, debug=False):
     detected = detect(im, cfg)
     if entries is None:
-        regions = ordered(detected, cfg["row_overlap"])
+        regions = (
+            detected
+            if cfg.get("balloons_only")
+            else ordered(detected, cfg["row_overlap"])
+        )
         entries, pairs, issues = [], [], []
     else:
         regions, pairs, issues = match(entries, detected, cfg)

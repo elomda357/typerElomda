@@ -2,7 +2,7 @@
 
 ## Current state · 2026-12-15 UTC
 
-The original application has been retrieved and launched. The native pipeline, reproducible fixture generator, tests and documentation are on the GitHub feature branch. Earlier access issues below are historical. See [QA](docs/QA.md) for the completed four-page run and [README](README.md) for reproduction commands. Validation on a real manhwa chapter is pending.
+The original application has been retrieved and launched. The native pipeline, reproducible fixture generator, tests and documentation are on the GitHub feature branch. Earlier access issues below are historical. See [QA](docs/QA.md) for the completed four-page run and [README](README.md) for reproduction commands. Real-chapter validation has started. The four private draft assets passed SHA-256 verification. The DOCX produced 130 entries on 12 pages. Page 1 completed in 26.732 seconds with six TypeR text layers, exact external faces, a full-resolution PNG, PSD reopen and zero changes outside the proposed balloon contours relative to the native JPEG decode. Other pages are under review.
 
 The tested source milestone is 2705f41. All 21 tests passed with actual Studio enabled. A further network-detector repeat lost its Cloud executor connection after reaching the fourth page, so its final output is unconfirmed. The earlier 28.786-second network run and 7.024-second local-detection run completed. The application package, raw images, fonts and binary outputs are excluded from public history.
 

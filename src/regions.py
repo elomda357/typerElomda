@@ -47,7 +47,8 @@ def ordered(regions, row_overlap):
 
 def match(entries: list[Entry], regions: list[Region], cfg: dict):
     """Propose a complete page only when the order-preserving assignment is unambiguous."""
-    regions = ordered(regions, cfg["row_overlap"])
+    if not cfg.get("balloons_only"):
+        regions = ordered(regions, cfg["row_overlap"])
     issues = []
     candidates = []
     review = []
@@ -60,7 +61,7 @@ def match(entries: list[Entry], regions: list[Region], cfg: dict):
             continue
         candidates.append((i, r))
         if r.confidence < cfg["min_confidence"]:
-            issues.append(f"region {i}: low OCR confidence")
+            issues.append(f"region {i}: low detection confidence")
         if any(
             overlap(other.text, r.text) or other.body == r.body
             for _, other in candidates[:-1]
@@ -73,9 +74,9 @@ def match(entries: list[Entry], regions: list[Region], cfg: dict):
     pairs = []
     if len(entries) == len(candidates):
         for j, (e, (i, r)) in enumerate(zip(entries, candidates)):
-            if e.kind in {"small", "outside"} or (e.kind == "narration") != (
-                r.category == "rectangle"
-            ):
+            if e.kind in {"small", "outside", "effect", "title"} or (
+                e.kind == "narration"
+            ) != (r.category == "rectangle"):
                 issues.append(f"entry {e.index}: incompatible category for region {i}")
             linked = (
                 j > 0 and r.group is not None and candidates[j - 1][1].group == r.group

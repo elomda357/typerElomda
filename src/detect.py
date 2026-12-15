@@ -151,6 +151,10 @@ def enclosed(gray, cfg):
 
 
 def detect(image, cfg):
+    if cfg.get("balloons_only", 0):
+        from .balloons import detect_balloons
+
+        return detect_balloons(image, cfg)
     width, height = image.size
     regions = []
     possible_outside = []

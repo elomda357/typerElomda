@@ -190,7 +190,11 @@ class Electron:
             payload = msg.get("result", {})
             if "error" in msg or "exceptionDetails" in payload:
                 message = payload.get("result", {}).get(
-                    "description", "CDP evaluation failed"
+                    "description",
+                    payload.get("exceptionDetails", {}).get(
+                        "text",
+                        msg.get("error", {}).get("message", "CDP evaluation failed"),
+                    ),
                 )
                 raise BridgeError(message.splitlines()[0][:320])
             return payload.get("result", {}).get("value")

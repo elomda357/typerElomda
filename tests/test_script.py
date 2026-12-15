@@ -35,3 +35,27 @@ class ScriptTests(TestCase):
         ]:
             with self.subTest(source=source), self.assertRaises(ValueError):
                 parse(source)
+
+    def test_word_chapter(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from zipfile import ZipFile
+        from src.script import read_script
+
+        with TemporaryDirectory() as tmp:
+            p = Path(tmp) / "chapter.docx"
+            with ZipFile(p, "w") as z:
+                z.writestr(
+                    "word/document.xml",
+                    """<w:document xmlns:w="urn:word"><w:body>
+                  <w:p><w:r><w:t>===P1 dn</w:t></w:r></w:p>
+                  <w:p><w:r><w:t>$$: Rock </w:t></w:r><w:r><w:t>&amp; roll…</w:t></w:r></w:p>
+                  <w:p><w:r><w:t>===P2</w:t></w:r></w:p>
+                  <w:p><w:r><w:t>[title]</w:t></w:r></w:p>
+                  <w:p><w:r><w:t>CT: Heading</w:t></w:r></w:p>
+                  <w:p><w:r><w:t>SFX: Tap</w:t></w:r></w:p>
+                  </w:body></w:document>""",
+                )
+            pages = parse(read_script(p))
+            self.assertEqual(pages[1][0].text, "Rock & roll…")
+            self.assertEqual([e.kind for e in pages[2]], ["title", "effect"])

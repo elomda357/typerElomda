@@ -20,10 +20,11 @@
     const [u,v,x,y] = region.text;
     const [cx,cy] = center(region.body);
     const seeds = [[(l+u)/2,cy],[(x+r)/2,cy],[cx,(v+t)/2],[cx,(y+b)/2]];
-    const fragments=[];
+    const fragments=[], attempts=[];
     for (const [sx,sy] of seeds) {
       const px = Math.floor(sx), py = Math.floor(sy);
       const a = P.bubbleBodyAt(doc,px,py);
+      attempts.push(a?areaBox(a):null);
       if (!a || !a.body) continue;
       const [left,top,right,bottom] = areaBox(a);
       if (left>u || top>v || right<x || bottom<y) {
@@ -44,6 +45,10 @@
     if (first && last && first!==last) {
       return {bounds:region.body,seed:first.seed,native:fragments.map(f=>f.box),fragmented:true};
     }
+    if (["light","dark"].includes(region.evidence) && region.outline?.length>=4) {
+      const i=attempts.findIndex(a=>a && a[0]<=u && a[1]<=v && a[2]>=x && a[3]>=y);
+      if (i>=0) return {bounds:region.body,seed:seeds[i].map(Math.floor),native:attempts[i],restricted:true};
+    }
     if (region.category==="rectangle") {
       for (const point of seeds) {
         const seed=point.map(Math.floor);
@@ -51,12 +56,13 @@
         O.deselect();
         if (!selection?.bounds) continue;
         const bounds=areaBox(selection.bounds);
+        attempts.push(bounds);
         if (bounds.every((v,i)=>Math.abs(v-region.body[i])<=3)) {
           return {bounds,seed,native:bounds,wand:true};
         }
       }
     }
-    throw new Error("No native bubble body enclosing the Korean text");
+    throw new Error("Native body "+JSON.stringify(attempts));
   }
 
   function masks(doc, work) {
@@ -84,7 +90,7 @@
         // Detection assistance only. TypeR classifies and paints the area.
         for (let row=t;row<b;row++) mask.fill(1,row*w+l,row*w+r);
       }
-      const grown = M.dilate(mask,w,h,Math.max(2,Math.round(Math.min(r-l,b-t)*0.10)));
+      const grown = M.dilate(mask,w,h,Math.max(2,Math.min(5,Math.round(Math.min(r-l,b-t)*0.10))));
       const pieces = M.areasOf(grown,pixels,w,h,Math.max(4,Math.round((b-t)*.15)));
       ensure(pieces.length,"Native text mask is empty");
       for (const a of pieces) {
@@ -92,7 +98,7 @@
         const [left,top,right,bottom] = item.body.bounds;
         ensure(x1>left && y1>top && x2<right && y2<bottom,"Mask approaches a bubble boundary");
       }
-      item.source = selected.length ? "TypeRTextMask.detect" : "local OCR";
+      item.source = selected.length ? "TypeRTextMask.detect" : ["dark","light"].includes(item.region.evidence) ? "local balloon geometry" : "local OCR";
       item.pieces = pieces;
     }
     if (detection.areas.some(a=>!used.has(a) && work.some(i=>intersects(areaBox(a),i.body.bounds)))) {
@@ -258,10 +264,10 @@
     },
     async edit(tasks,frameWidth){
       const doc=current;
-      const work=tasks.map(item=>({...item,body:analyzeBody(doc,item.region)}));
-      masks(doc,work);
-      await clean(doc,work);
-      for (const item of work) await paste(doc,item,frameWidth);
+      const work=tasks.map(item=>{try{return {...item,body:analyzeBody(doc,item.region)}}catch(e){throw new Error("Body "+item.entry.index+": "+e)}});
+      try{masks(doc,work)}catch(e){throw new Error("Mask: "+e)}
+      try{await clean(doc,work)}catch(e){throw new Error("Cleaning: "+e)}
+      for (const item of work) try {await paste(doc,item,frameWidth)}catch(e){throw new Error("Paste "+item.entry.index+": "+e)}
       records.set(doc,work);
       ensure(new Set(work.map(i=>i.id)).size===tasks.length,"Duplicate layer ids");
       return work.length;
@@ -317,7 +323,7 @@
         // TypeR writes its own PNG into a job-scoped, origin-private file.
         const picker=window.showSaveFilePicker;
         const root=await navigator.storage.getDirectory();
-        const handle=await root.getFileHandle(current.id+".png",{create:true});
+        const handle=await root.getFileHandle(crypto.randomUUID()+".png",{create:true});
         try {
           window.showSaveFilePicker=async()=>handle;
           await A.exportImage("image/png");

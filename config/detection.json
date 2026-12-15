@@ -12,5 +12,7 @@
   "ocr_timeout": 15,
   "edge_low": 35,
   "edge_high": 95,
-  "ocr_scale": 1.5
+  "ocr_scale": 1.5,
+  "paper_threshold": 238,
+  "ink_threshold": 170
 }
