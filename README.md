@@ -1,64 +1,77 @@
-# TypeR Studio automation for Linux
+# TypeR Studio automation on Linux
 
-**Partial implementation.** The CLI runs local Korean detection, translation matching diagnostics, asset checks and a read-only Electron probe. It cannot yet edit or export a chapter. The upstream repository contained no TypeR package, original raw pages, profile or fonts at the last check. See [progress](PROGRESS.md) and [test evidence](docs/QA.md).
+This CLI drives the original TypeR Studio desktop application under Xvfb. It matches English entries to Korean text regions, cleans only matched areas and exports full-resolution PNGs, an ordered ZIP and layered PSDs. **Tested on synthetic chapters only.** Real manhwa quality and the intended typography profile still need validation. See [QA](docs/QA.md) and [development checkpoints](PROGRESS.md).
 
-## Install
+## Install on Debian 13 amd64
 
-Use Debian 13 amd64 with Python 3.11 or newer. Run from this directory as an ordinary user. The system installer uses sudo to install Debian dependencies.
+Use an ordinary user with Python 3.11 or newer. Run these commands from the project root. The system installation option uses sudo for Debian dependencies.
 
 ```sh
 scripts/install.sh --system
+scripts/prepare-typer.sh
+TYPER=private/dist/opt/TypeR-Studio/typer-studio
 scripts/launch.sh --doctor
-scripts/test.sh
+scripts/launch.sh --probe "$TYPER"
 ```
 
-On an unprivileged Debian 13 host with Python venv support, APT, GTK, NSS, X11 libraries, Xauth, Fontconfig and Tesseract already installed, use `scripts/install.sh --local`. This downloads Xvfb, Korean OCR data and a test font into the ignored .cache directory. The launch and test scripts set their paths. Plain `scripts/install.sh` only installs the pinned Python requirements into .venv and checks dependencies.
+On an unprivileged Debian host with APT, Python venv support, X11 libraries, Xauth, GTK, NSS, Tesseract and Fontconfig, use `scripts/install.sh --local`. This installs Xvfb, Korean OCR data and NanumGothic for testing under .cache. Plain `scripts/install.sh` sets up Python only. The launcher selects local tools when available.
 
-The test font is only for generated Korean images. Tests using Korean OCR need `TEST_KOREAN_FONT` pointing to NanumGothic.ttf if it isn't in the default location. To exercise CDP, set `TEST_ELECTRON` to a trusted standalone Electron binary before running the tests. The integration tests skip when prerequisites are absent. The probe test opens the window in tests/electron. No external LLM, bot or API is used by the detection CLI.
+Use TypeR only where authorized. No proprietary application binary is committed here. The preparation script needs GitHub CLI access to the V1 asset, or accepts `scripts/prepare-typer.sh /path/to/TypeR-Studio-amd64.deb`. It verifies the known SHA-256 and extracts locally without running package maintainer scripts. The tested package metadata says 0.1.11. Use a fresh private/dist when changing builds. No GitHub, Codex, ChatGPT or LLM dependency is needed at runtime.
 
-## Inputs and inspection
+## Run a generated chapter
 
-Keep licensed assets in a private directory outside version control. Supply an original package and valid license before investigating automation support. Example paths below are placeholders. The original binary is never installed by these scripts.
+The fixture creates four original synthetic images and nine script entries. Location data is inferred from the images.
 
 ```sh
-scripts/launch.sh --doctor --deb private/TypeR-Studio-amd64.deb \
-  --input private/01.zip --translation private/sample.txt \
-  --profile private/profile.json --fonts private/fonts.zip
+source scripts/env.sh
+.venv/bin/python -m tests.make_chapter private/demo
+scripts/launch.sh --typer "$TYPER" --studio-defaults \
+  --input private/demo/raw.zip --translation private/demo/script.txt \
+  --output output --debug --timeout 70
 ```
 
-The doctor reports package metadata, candidate entry points, hashes, page sizes, script counts and PostScript names. Repeat `--expect-font NAME` to fail on missing exact variants. The profile check only verifies nonempty JSON and records the original hash. It does not validate settings against a TypeR schema. Fontconfig inventory cannot establish renderer font use.
+**Network and privacy.** By default Tesseract Korean OCR and geometric analysis locate candidate regions locally. TypeR performs mask analysis, cleaning, inpainting, layout, harmonization and export. Add `--temizle` to use the native network detector for text masks. That flag sends page imagery to the service configured by Studio, observed at `temizle.saficizgi.com`. Use it only for authorized content. Provider availability, quotas and account requirements may change. Studio itself can check for updates, so local detection does not guarantee network isolation.
 
-When permitted by the application license, launch a trusted installed executable with `scripts/launch.sh --probe /path/to/executable --fonts private/fonts.zip --timeout 30`. It starts an isolated Xvfb display, supplies a temporary Fontconfig directory and connects to one local page via the application's ephemeral DevTools port. Run in a trusted single-user environment. The bridge requires support for a private user-data directory and a file, app or typer renderer URL scheme. It reads window property descriptors and counts canvas elements. A missing property tells us nothing about functions scoped inside modules. The probe makes no editor calls. Never disable sandboxing or expose DevTools over the network.
+## Run with external styles
 
-## Detect and inspect
+Keep licensed assets and outputs private. Substitute your own paths.
 
 ```sh
-scripts/launch.sh --detect-only --input private/01.zip \
-  --translation private/sample.txt --output output --debug
+scripts/launch.sh --doctor --input private/chapter.zip \
+  --translation private/script.txt --profile private/profile.json --fonts private/fonts.zip
+
+scripts/launch.sh --typer "$TYPER" --input private/chapter.zip \
+  --translation private/script.txt --profile private/profile.json \
+  --fonts private/fonts.zip --output output --debug --timeout 90
 ```
 
-Input may be a single PNG, JPEG or WebP, a directory or a ZIP. Files are sorted naturally, with script pages numbered from one. Output must be outside the input directory. Omit the translation to inspect detection alone. Use `--resume output/job-EXAMPLE` with a trusted previous job to reuse completed diagnostics when source, entries, detector settings, debug mode and file hashes agree. Start fresh after changing OCR models or libraries.
+- Input can be a PNG, JPEG or WebP, a directory or a ZIP. Files sort naturally. Keep output outside the input directory. Editing requires a complete assignment on every page. Empty pages currently require review.
+- The doctor checks files, JSON structure, PostScript names, dimensions and script counts. Repeat `--expect-font NAME` for exact font requirements. Editing checks the style schema, uses temporary Fontconfig isolation, loads faces through TypeR and checks each exported PSD in Studio.
+- Supported JSON files contain Studio's styles array, unique prefixes, textProps.layerText, one text style run and one paragraph run. The driver passes layer properties and enabled stroke data to Smart Paste. It does not import global settings. Multi-run styles, point-text overrides and dynamic page-width presets are unsupported. Punctuation presets, synthetic styling and stroke fidelity need further verification. The explicit `--studio-defaults` test option cannot be combined with profiles or fonts.
+- Use `--markers path.json` to replace config/markers.json. Headers use `Page 1`. Unmarked lines immediately following an entry continue it. Blank lines close an entry. Lines beginning with ## are ignored. A //: continuation inherits the preceding style and requests its own connected body.
+- Use `--config path.json` to override detector settings. The provisional `--frame-width` default of 0.76 controls the initial fraction of the inferred body width given to TypeR. Studio handles actual line wrapping and glyph centering. The driver recenters each connected entry in its own body after native harmonization.
 
-Each private job includes run.log and qa.json. Each page has matching.json with original pixel coordinates, provisional matches, review issues and OCR evidence, plus overlay.png. Blue traces an inferred body. Green labels show proposals and red labels indicate unassigned regions. Debug mode adds full-size **raw** body crops. These files may contain licensed material. Keep them private.
+## Diagnostics and recovery
 
-`config/markers.json` maps markers to a category and profile prefix. Use `--markers path.json` to replace it. Page headers use `Page 1`. Unmarked lines directly following an entry continue that entry. Blank lines close it. Lines beginning with ## are ignored. A //: continuation inherits the previous style on its page and gets its own entry. The supplied translation is kept separately from public source history.
+Use `--detect-only --input ... --translation ... --output ... --debug` for local diagnostics without Studio. Omit the translation to inspect detection alone. Use `--resume output/job-EXAMPLE` with a trusted prior job to reuse integrity-checked diagnostics. Editing always starts a fresh session. Start fresh after changing OCR models.
 
-`--config path.json` overrides selected settings in config/detection.json. Detection analyzes overlapping tiles, groups OCR lines by inferred contour and separates narrow connections using interior distances. A second local contrast pass seeks lettering over artwork. All image operations serve detection, synthetic testing or QA. Reading order is row-based, left to right, then down. Assignment requires compatible counts, confidence, category and continuation relationships. Ambiguity can withhold all proposals on a page. Outside text remains unresolved. OCR confidence measures recognition, not translation correctness.
+Each private job has qa.json and run.log. Successful runs produce chapter.zip. Each edited page has matching.json, overlay.png, native.json, edited.png, editable.psd and a comparison folder with a preview, full-size side-by-side crops and changed-pixel counts. Matching files describe the pre-edit stage. Native records and job QA describe the export. Debug mode adds raw crops. Blue outlines show bodies, green indicates proposals and red means unassigned. Review even successful jobs.
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | Requested diagnostic completed |
-| 2 | Invalid arguments or input validation failure |
-| 3 | Detection completed with unresolved script or region issues |
-| 4 | Runtime, decoding, dependency or probe failure |
-| 5 | Editing requested but the native driver is unavailable |
+| 0 | Requested diagnostic or validated export completed |
+| 2 | Argument or input validation failure |
+| 3 | Unresolved assignments or a detection-only review flag |
+| 4 | Runtime, service, renderer, decoding or QA failure |
+| 5 | Editing requested without a TypeR executable |
 
-The full command accepts `--input`, `--translation`, `--profile`, `--fonts` and `--output` without `--detect-only`. It currently stops after diagnostics with status 5 for valid inputs. No substitute cleaning, text rendering, resizing or typesetting is performed.
+The input limits are 2,000 files, 1 GiB of selected uncompressed data and 60 million pixels per page. Native harmonization keeps chapter documents in memory. Enforce CPU, RAM, disk and wall-clock limits at the server. Keep the debugging port local on a trusted single-user host. Retain sandboxing. Interrupted jobs may have partial files. Accept only an exported job with a verified ZIP.
 
-## Limits and troubleshooting
+## Tests and troubleshooting
 
-- Keep jobs below 2,000 files, 1 GiB of selected uncompressed data and 60 million pixels per page. Animated images and EXIF rotations are rejected. Cap CPU, RAM, job duration and disk usage at the worker level. Per-call OCR timeouts and per-tile candidate limits are configurable. Use a new job after cancellation.
-- A missing kor entry means the Korean trained data is unavailable. Run the doctor using the launch script to include local settings. Font inspection requires fc-scan.
-- Resolve any Git LFS pointers through authorized Git LFS access. Validate ZIP integrity and filenames. Directory symlinks, encrypted ZIPs and traversal paths are rejected.
-- If Electron startup fails, check installed dependencies, Xvfb and Xauth, local socket privileges and supported launch switches. A multi-window application needs explicit target selection work. Do not bypass access controls.
-- The detector can miss small text, open contours, very long bodies, low contrast text, punctuation and artwork-dependent arrangements. It can misread decorative text or a panel frame. No automatic editing decision should be based solely on these proposals. See [remaining integration work](docs/QA.md).
+Run `TEST_TYPER="$TYPER" scripts/test.sh`. Set TEST_ELECTRON to a separate trusted Electron binary to include the generic transport test. Missing prerequisites cause affected tests to skip. The chapter regression test uses local detection. Native network detection was verified separately.
+
+- If kor is unavailable, use the launch script to select local Tesseract data. For missing fonts, inspect exact PostScript variants with the doctor.
+- Obtain actual Git LFS objects for pointer files. Directory symlinks, unsafe ZIP paths, encrypted members, rotated EXIF inputs and animations are rejected.
+- On startup failure, check package digest, shared libraries, Xauth, virtual display and loopback permissions. Upstream updates may change renderer interfaces.
+- Outside lettering is preserved and flagged. ST and OT placement, complex layouts, open outlines and real artwork remain unverified. No substitute editing engine runs on failure.
