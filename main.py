@@ -54,6 +54,13 @@ def arguments(argv):
     )
     for flag in ("input", "translation", "profile", "fonts", "output", "deb", "resume"):
         parser.add_argument("--" + flag, type=Path)
+    parser.add_argument(
+        "--expect-font",
+        action="append",
+        default=[],
+        metavar="POSTSCRIPT_NAME",
+        help="require an exact Fontconfig PostScript name (repeatable)",
+    )
     parser.add_argument("--markers", type=Path, default=DEFAULT_MARKERS)
     parser.add_argument("--config", type=Path, default=DEFAULT_DETECTION)
     parser.add_argument(
@@ -65,6 +72,8 @@ def arguments(argv):
     opts = parser.parse_args(argv)
     if opts.timeout < 1:
         parser.error("positive timeout required")
+    if opts.expect_font and not opts.fonts:
+        parser.error("--expect-font requires --fonts")
     if not (opts.doctor or opts.probe):
         if not opts.input or not opts.output:
             parser.error("--input and --output are required")
@@ -86,6 +95,9 @@ def inspect_assets(args, stack):
     if args.fonts:
         paths = stack.enter_context(files(args.fonts, FONTS))
         info["font_postscript_names"] = font_names(paths)
+        missing = sorted(set(args.expect_font) - set(info["font_postscript_names"]))
+        if missing:
+            raise ValueError("missing exact font variants: " + ", ".join(missing))
         info["renderer_font_use_verified"] = False
         if args.probe:
             directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))
@@ -130,8 +142,15 @@ def fingerprint(path, entries, cfg, debug):
 def restore(source, folder, key):
     if not source or not (source / "complete.json").is_file():
         return None
-    previous = json.loads((source / "complete.json").read_text())
-    if previous["key"] != key:
+    try:
+        previous = json.loads((source / "complete.json").read_text())
+    except (ValueError, OSError):
+        return None
+    if (
+        not isinstance(previous, dict)
+        or previous.get("key") != key
+        or not isinstance(previous.get("files"), dict)
+    ):
         return None
     items = previous["files"]
     if not {"matching.json", "overlay.png"} <= items.keys():
@@ -139,6 +158,7 @@ def restore(source, folder, key):
     for name, value in items.items():
         if (
             Path(name).name != name
+            or (source / name).is_symlink()
             or not (source / name).is_file()
             or digest(source / name) != value
         ):
@@ -149,6 +169,10 @@ def restore(source, folder, key):
 
 
 def process(args, pages, cfg, info):
+    if args.input.is_dir() and args.output.resolve().is_relative_to(
+        args.input.resolve()
+    ):
+        raise ValueError("choose an output folder outside the input directory")
     args.output.mkdir(exist_ok=True, parents=True)
     job = Path(tempfile.mkdtemp(prefix="job-", dir=args.output))
     print(f"Job {job}", flush=True)
@@ -176,14 +200,22 @@ def process(args, pages, cfg, info):
                 folder = job / f"page-{number:04}"
                 folder.mkdir()
                 entries = pages.get(number, [])
-                key = fingerprint(path, entries, cfg, args.debug)
+                key = fingerprint(
+                    path, entries if args.translation else None, cfg, args.debug
+                )
                 report = restore(
                     args.resume / folder.name if args.resume else None, folder, key
                 )
                 reused = report is not None
                 if not reused:
                     with open_page(path) as im:
-                        report = analyze(im, entries, cfg, folder, args.debug)
+                        report = analyze(
+                            im,
+                            entries if args.translation else None,
+                            cfg,
+                            folder,
+                            args.debug,
+                        )
                 save_json(
                     folder / "complete.json",
                     {

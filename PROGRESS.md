@@ -37,3 +37,9 @@ To resume, check the authorized repository with `git fetch origin --tags`, `git 
 
 - A second synthetic image passed tests for vertical Hangul, a colored rectangle and white text on a dark ellipse. These cases do not establish performance on manhwa.
 - Tested dimension rejection, out-of-boundary pixel change counts, full-resolution comparison crops and byte-preserving PNG ZIP packaging with synthetic inputs. These helpers await actual TypeR exports.
+
+## Installation and job safeguards
+
+- Tested scripts/install.sh --local on Debian 13 with existing X11 libraries, xauth, Tesseract and Fontconfig. APT reported a system cache cleanup permission warning. User-local downloads, extraction and dependency checks succeeded. The privileged --system path was not run.
+- Added explicit checks for required PostScript names, protected directory inputs from recursive output and improved handling of incomplete cache metadata.
+- All 18 tests passed together in 3.063 s, including the standalone Electron 41.0.2 and Tesseract 5.5.0 integrations. Ruff checks passed. No TypeR tests ran.

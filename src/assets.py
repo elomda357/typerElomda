@@ -114,7 +114,6 @@ def open_page(path):
     with Image.open(path) as im:
         if im.getexif().get(274, 1) != 1:
             raise ValueError("nonstandard EXIF orientation needs explicit handling")
-    with Image.open(path) as im:
         im.load()
         return im.convert("RGB")
 

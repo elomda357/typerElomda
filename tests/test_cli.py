@@ -143,3 +143,38 @@ class CliTests(unittest.TestCase):
             [p["proposed"] for p in json.loads((job / "qa.json").read_text())["pages"]],
             [4, 4],
         )
+
+    @unittest.skipUnless(
+        os.getenv("TEST_KOREAN_FONT"), "requires an installed test font"
+    )
+    def test_missing_font_variant(self):
+        self.assertEqual(
+            self.invoke(
+                "--doctor",
+                "--fonts",
+                os.environ["TEST_KOREAN_FONT"],
+                "--expect-font",
+                "MissingFont-Variant",
+            ),
+            2,
+        )
+
+    @patch("src.report.detect", return_value=[])
+    def test_directory_order_and_report(self, detector):
+        chapter = self.root / "chapter"
+        chapter.mkdir()
+        Image.new("RGB", (110, 300)).save(chapter / "10.png")
+        Image.new("RGB", (130, 150)).save(chapter / "2.jpg")
+        self.assertEqual(
+            self.invoke(
+                "--input", chapter, "--detect-only", "--output", chapter / "out"
+            ),
+            2,
+        )
+        self.assertEqual(
+            self.invoke("--input", chapter, "--detect-only", "--output", self.out), 0
+        )
+        info = json.loads((self.jobs()[0] / "qa.json").read_text())
+        self.assertEqual(
+            [p["dimensions"] for p in info["pages"]], [[130, 150], [110, 300]]
+        )

@@ -4,7 +4,7 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 from PIL import ImageDraw, ImageFont
-from .regions import match
+from .regions import match, ordered
 from .detect import detect
 
 
@@ -17,7 +17,12 @@ def save_json(path: Path, data):
 
 
 def analyze(im, entries, cfg, folder, debug=False):
-    regions, pairs, issues = match(entries, detect(im, cfg), cfg)
+    detected = detect(im, cfg)
+    if entries is None:
+        regions = ordered(detected, cfg["row_overlap"])
+        entries, pairs, issues = [], [], []
+    else:
+        regions, pairs, issues = match(entries, detected, cfg)
     lookup = {p["region"]: p["entry"] for p in pairs}
     report = {
         "dimensions": im.size,
