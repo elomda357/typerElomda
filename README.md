@@ -1,6 +1,6 @@
 # TypeR Studio automation on Linux
 
-This CLI drives the original TypeR Studio desktop application under Xvfb. It matches English entries to Korean text regions, cleans only matched areas and exports full-resolution PNGs, an ordered ZIP and layered PSDs. **Tested on synthetic chapters only.** Real manhwa quality and the intended typography profile still need validation. See [QA](docs/QA.md) and [development checkpoints](PROGRESS.md).
+This CLI drives the original TypeR Studio desktop application under Xvfb. It matches English entries to Korean text regions, cleans only matched areas and exports full-resolution PNGs, an ordered ZIP and layered PSDs. **Real-chapter proof available privately.** The first 12-page trial placed 128 of 130 entries. Two effects over artwork require review. See [QA](docs/QA.md) and [development checkpoints](PROGRESS.md).
 
 ## Install on Debian 13 amd64
 
@@ -17,6 +17,29 @@ scripts/launch.sh --probe "$TYPER"
 On an unprivileged Debian host with APT, Python venv support, X11 libraries, Xauth, GTK, NSS, Tesseract and Fontconfig, use `scripts/install.sh --local`. This installs Xvfb, Korean OCR data and NanumGothic for testing under .cache. Plain `scripts/install.sh` sets up Python only. The launcher selects local tools when available.
 
 Use TypeR only where authorized. No proprietary application binary is committed here. The preparation script needs GitHub CLI access to the V1 asset, or accepts `scripts/prepare-typer.sh /path/to/TypeR-Studio-amd64.deb`. It verifies the known SHA-256 and extracts locally without running package maintainer scripts. The tested package metadata says 0.1.11. Use a fresh private/dist when changing builds. No GitHub, Codex, ChatGPT or LLM dependency is needed at runtime.
+
+## Run a long chapter with DOCX and a multi-folder export
+
+Use the style IDs in your authorized JSON, one style for each required prefix. The examples below use shell variables for paths and style IDs. The private trial used a multi-folder export with 638 styles. A local staging tool selects exact existing styles, keeps their text properties and finds matching PostScript names. The tool fails if different font files claim the same requested name. Keep your source files in a private folder.
+
+If using a trusted 7z font collection, install the Debian 7zip package and extract the relevant formats into a fresh private folder first. ZIP files and directories of already selected faces work directly with the CLI.
+
+```sh
+7z e "$FONT_ARCHIVE" -oprivate/font-library -aou '-ir!*.ttf' '-ir!*.otf' '-ir!*.ttc'
+.venv/bin/python -m src.stage "$EXPORT_JSON" private/font-library private/chosen \
+  "$NORMAL" "$ITALIC" "$SHOUT" "$NOTE" "$STRESS" "$TITLE"
+scripts/launch.sh --typer "$TYPER" --input "$CHAPTER_ZIP" \
+  --translation "$DOCX" --profile private/chosen/profile.json \
+  --fonts private/chosen/faces --output output --debug --timeout 200 \
+  --balloons-only --light-on-dark --outlined-notes --isolate-pages --proof
+```
+
+- The parser accepts UTF-8 text and DOCX paragraphs, including split Word runs, `===P1 dn` headers and the `[title]` directive. The default mappings include `$$:` for stress, `CT:` for the C style and `SFX:` for review. Change the marker file for other profiles.
+- `--balloons-only` uses local ink and contour geometry on light and dark balloons. Its score measures centering in the detected body. It does not recognize the language or verify the semantic translation. It can find pairs of title lines between centered ornaments on a black card. Rows are ordered by ink height. Use the normal OCR path for mixed page layouts.
+- `--light-on-dark` explicitly changes dark-balloon text to white. It retains the profile face, size and scales. `--outlined-notes` tries a single isolated ST note between known balloons. Ambiguous detections require review.
+- `--proof` permits partial exports when the matching rules can isolate the unresolved entries. For a single missing region on a page with connected pairs, only assignments shared by all compatible alignments are used. Unsupported display lettering stays untouched. The process returns 3 with proof.zip if any entries remain. Add `--preserve-textures` to exclude textured inpainting candidates. A page with zero proposals blocks the batch.
+- `--isolate-pages` starts a fresh renderer per page to limit memory. Native harmonization is per page in this mode. Without this flag the renderer holds all documents for joint harmonization. `--page 3` selects a single source page with its matching script section.
+- The local JSON records the original and harmonized size, selected layer size, face, lines, bounds and mask method. The bridge keeps the profile layout if Studio suggests enlargement. JPEG and WebP comparisons use a native PNG decode before any edit. Pixel equality outside proposed regions is a useful check, though it cannot certify details inside them.
 
 ## Run a generated chapter
 
@@ -45,7 +68,7 @@ scripts/launch.sh --typer "$TYPER" --input private/chapter.zip \
   --fonts private/fonts.zip --output output --debug --timeout 90
 ```
 
-- Input can be a PNG, JPEG or WebP, a directory or a ZIP. Files sort naturally. Keep output outside the input directory. Editing requires a complete assignment on every page. Empty pages currently require review.
+- Input can be a PNG, JPEG or WebP, a directory or a ZIP. Files sort naturally. Keep output outside the input directory. Standard editing requires a complete assignment on every page. Empty pages currently require review.
 - The doctor checks files, JSON structure, PostScript names, dimensions and script counts. Repeat `--expect-font NAME` for exact font requirements. Editing checks the style schema, uses temporary Fontconfig isolation, loads faces through TypeR and checks each exported PSD in Studio.
 - Supported JSON files contain Studio's styles array, unique prefixes, textProps.layerText, one text style run and one paragraph run. The driver passes layer properties and enabled stroke data to Smart Paste. It does not import global settings. Multi-run styles, point-text overrides and dynamic page-width presets are unsupported. Punctuation presets, synthetic styling and stroke fidelity need further verification. The explicit `--studio-defaults` test option cannot be combined with profiles or fonts.
 - Use `--markers path.json` to replace config/markers.json. Headers use `Page 1`. Unmarked lines immediately following an entry continue it. Blank lines close an entry. Lines beginning with ## are ignored. A //: continuation inherits the preceding style and requests its own connected body.
@@ -74,4 +97,16 @@ Run `TEST_TYPER="$TYPER" scripts/test.sh`. Set TEST_ELECTRON to a separate trust
 - If kor is unavailable, use the launch script to select local Tesseract data. For missing fonts, inspect exact PostScript variants with the doctor.
 - Obtain actual Git LFS objects for pointer files. Directory symlinks, unsafe ZIP paths, encrypted members, rotated EXIF inputs and animations are rejected.
 - On startup failure, check package digest, shared libraries, Xauth, virtual display and loopback permissions. Upstream updates may change renderer interfaces.
-- Outside lettering is preserved and flagged. ST and OT placement, complex layouts, open outlines and real artwork remain unverified. No substitute editing engine runs on failure.
+- Outside lettering is normally preserved. Isolated outlined ST notes are opt-in. OT placement, open outlines and effects over complex art require review. No substitute editing engine runs on failure.
+
+## Private review packages
+
+After rendering, use the job path printed by the launcher and a new private destination.
+
+```sh
+.venv/bin/python -m src.pack output/job-EXAMPLE private/review
+```
+
+This verifies the PNG hashes, PSD headers and crop inventory, then creates separate layered and QA ZIPs in the destination. The PNG archive stays in the original job. Partial jobs return 3 and use the proof prefix. QA ZIPs contain script text and imagery. Keep them private.
+
+See [the 12-page trial](docs/chapter-proof.md) for measured results and rejection criteria.

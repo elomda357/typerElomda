@@ -52,3 +52,16 @@ class BalloonTests(unittest.TestCase):
             [p["entry"] for p in match(entries, regions, dict(settings(), proof=1))[1]],
             [1, 3],
         )
+
+    def test_display_art_requires_a_shout_and_cannot_be_cleaned(self):
+        regions = [
+            Region((0, i, 1, i + 1), (0, i, 2, i + 1), [], 0.99, category)
+            for i, category in enumerate(["bubble", "display", "bubble"])
+        ]
+        cfg = dict(settings(), balloons_only=1, proof=1)
+        entries = parse("B: one\n:: shout!\nB: two")[1]
+        self.assertEqual([p["region"] for p in match(entries, regions, cfg)[1]], [1, 3])
+        self.assertFalse(match(entries, regions, dict(cfg, proof=0))[1])
+        self.assertFalse(
+            match(parse("B: one\nB: unexpected\nB: two")[1], regions, cfg)[1]
+        )

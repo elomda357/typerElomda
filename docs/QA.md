@@ -1,6 +1,6 @@
 # Native TypeR verification · 2026-12-15 UTC
 
-**Synthetic workflow passed. Production sample pending.** No real chapter, original style file or licensed font archive was provided for this run. The earlier 11-entry script passed parsing only. No claim is made about real manhwa matching, the reported 800 × 15000 size or the ash and “Now...” regions.
+**Historical synthetic run.** A later real chapter trial is covered in [the private asset test report](chapter-proof.md). The earlier 11-entry script passed parsing only. No claim is made about real manhwa matching, the reported 800 × 15000 size or the ash and “Now...” regions.
 
 ## Runtime
 
@@ -45,8 +45,8 @@ These results describe the completed run at the inpainting and PSD readback mile
 
 All nine synthetic before/after crops were inspected. The connected entries occupied different bodies. No obvious residual Hangul or damaged outlines were visible in the inspected matches. Light text on a dark background, the gradient and the final stripe fill looked intact at the tested sizes. These examples have simple artificial backgrounds. Pixel comparisons cannot rule out damage inside arbitrary real-art bubbles.
 
-A separate test used Studio's own temporary JSON export with a test style updated to use a NanumGothic font ZIP. All four test entries reopened with the correct font. Live properties showed size 28, 90% horizontal scale, 100% vertical scale and leading 1.1. The intended six styles, stroke and capitalization fidelity, punctuation variants and real font availability remain unverified.
+A separate test used Studio's own temporary JSON export with a test style updated to use a NanumGothic font ZIP. All four test entries reopened with the correct font. Live properties showed size 28, 90% horizontal scale, 100% vertical scale and leading 1.1. This synthetic test alone did not address the intended six styles, stroke and capitalization fidelity, punctuation variants or real font availability.
 
 ## Outstanding validation
 
-Run the original chapter and supplied typography assets when available. Confirm script order, preserve SFX, check residual pixels in every body and compare against any authorized reference pages. Test larger chapters for memory usage. Ambiguous bodies, unusual art, outside-text assignments, mixed style runs and dynamic presets remain limitations. The network detector may be rate limited or unavailable. No Discord integration was implemented.
+The subsequent chapter trial is documented in [chapter-proof.md](chapter-proof.md). The original eleven-line sample remains a separate test. Confirm script order, preserve SFX, check residual pixels in every body and compare against any authorized reference pages. Test larger chapters for memory usage. Ambiguous bodies, unusual art, outside-text assignments, mixed style runs and dynamic presets remain limitations. The network detector may be rate limited or unavailable. No Discord integration was implemented.

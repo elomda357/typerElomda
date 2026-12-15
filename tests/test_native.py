@@ -146,3 +146,60 @@ class NativeTests(unittest.TestCase):
                 self.assertEqual(item["font"], "NanumGothic")
                 self.assertEqual(item["horizontalScale"], 90)
                 self.assertEqual(item["leading"], 1.1)
+
+    def test_isolated_partial_chapter(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for number in (1, 2):
+                page().save(root / f"{number}.png")
+            script = root / "script.txt"
+            script.write_text(
+                "".join(
+                    f"Page {n}\nB: Hello.\nB: Welcome.\nB: A new day!\n//: Let us go.\nSFX: Boom!\n"
+                    for n in (1, 2)
+                )
+            )
+            with TemporaryDirectory() as jobs:
+                out = Path(jobs)
+                with redirect_stdout(io.StringIO()):
+                    status = main(
+                        [
+                            "--input",
+                            str(root),
+                            "--typer",
+                            os.environ["TEST_TYPER"],
+                            "--translation",
+                            str(script),
+                            "--output",
+                            str(out),
+                            "--timeout",
+                            "90",
+                            "--studio-defaults",
+                            "--isolate-pages",
+                            "--proof",
+                        ]
+                    )
+                job = next(out.glob("job-*"))
+                report = json.loads((job / "qa.json").read_text())
+                self.assertEqual(status, 3, report)
+                self.assertEqual(report["status"], "partial")
+                self.assertEqual(len(report["page_harmonization"]), 2)
+                self.assertEqual(
+                    [p["reopened_psd_text_layers"] for p in report["pages"]], [4, 4]
+                )
+                self.assertFalse((job / "chapter.zip").exists())
+                from src.pack import package
+
+                review = out / "review"
+                self.assertEqual(package(job, review), 3)
+                with ZipFile(review / "proof-layers.zip") as z:
+                    self.assertEqual(z.namelist(), ["0001.psd", "0002.psd"])
+                with ZipFile(review / "proof-qa.zip") as z:
+                    self.assertIn("0002/entry-0004.png", z.namelist())
+                with ZipFile(job / "proof.zip") as z:
+                    self.assertEqual(z.namelist(), ["0001.png", "0002.png"])
+                for n in [1, 2]:
+                    match = json.loads(
+                        (job / f"page-{n:04}" / "matching.json").read_text()
+                    )
+                    self.assertEqual(match["unassigned"], [5])
