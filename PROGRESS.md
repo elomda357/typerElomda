@@ -78,3 +78,7 @@ Read README.md for installation, detection and troubleshooting. See docs/QA.md f
 
 - Used Studio's export dialog to create a temporary style JSON and verified the styles, prefixes and textProps schema. The driver applies the corresponding exported layer properties, while preserving the original JSON file. Exact face checks use Fontconfig, TypeRFonts.ensure, live layer styles and PSD readback. An external NanumGothic ZIP passed a separate four-entry test with size 28, horizontal scale 90 and leading 1.1.
 - The full 21-test run passed in 13.978 seconds, with the TypeR chapter, TypeR profile, Korean OCR and Electron tests all enabled. No licensed production sample, font or user profile has been tested.
+
+## Private chapter trial · 2026-12-15
+
+All 12 real pages have private native PNG and PSD proofs. New code finds connected lobes, clips the detector to exact contours, computes an interior target for native optical placement and limits size increases to the imported style. The page 2 seam regression and page 4 text overflow have passed on rerun. Both title lines on page 7 were detected and typeset with the supplied white Cadre style. The first textured inpaint trial copied bright pixels inside the masks. That trial was rejected on visual inspection. Remaining work includes improving selection of donor pixels and handling uncertain outside text. Partial proofs retain unassigned indices and exit 3. Four new local balloon tests passed. No real page has been sent to an external detector.

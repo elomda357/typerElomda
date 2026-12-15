@@ -13,9 +13,12 @@ class Region:
     body: Box
     outline: list[tuple[int, int]]
     confidence: float
-    category: Literal["bubble", "rectangle", "outside", "sfx", "unknown"]
+    category: Literal["bubble", "rectangle", "outside", "sfx", "unknown", "title"]
     group: int | None = None
     evidence: str = ""
+    anchor: tuple[float, float] | None = None
+    spans: list[Box] | None = None
+    textured: bool = False
 
 
 def overlap(a, b):
@@ -67,6 +70,50 @@ def match(entries: list[Entry], regions: list[Region], cfg: dict):
             for _, other in candidates[:-1]
         ):
             issues.append(f"region {i}: overlapping text or repeated body")
+    skip = {"small", "outside", "effect"}
+    if not any(r.category == "title" for r in regions):
+        skip.add("title")
+    if cfg.get("proof"):
+        enclosed = []
+        for entry in entries:
+            if entry.kind in skip:
+                review.append(f"entry {entry.index}: preserve {entry.kind} for review")
+            else:
+                enclosed.append(entry)
+        entries = enclosed
+    if (
+        cfg.get("proof")
+        and not issues
+        and len(entries) == len(candidates) + 1
+        and any(r.group for _, r in candidates)
+    ):
+        # Keep only assignments invariant across every single omission consistent
+        # with the connected pairs. Never detach a continuation from its parent.
+        alternatives = []
+        for j, entry in enumerate(entries):
+            if entry.previous is not None or (
+                j + 1 < len(entries) and entries[j + 1].previous == entry.index
+            ):
+                continue
+            _, alternative, _ = match(
+                entries[:j] + entries[j + 1 :], regions, dict(cfg, proof=False)
+            )
+            if alternative:
+                alternatives.append(alternative)
+        if alternatives:
+            pairs = [
+                p
+                for column in zip(*alternatives)
+                if all(p == column[0] for p in column)
+                for p in column[:1]
+            ]
+            assigned = {p["entry"] for p in pairs}
+            review.extend(
+                f"entry {e.index}: ambiguous or missing body"
+                for e in entries
+                if e.index not in assigned
+            )
+            return regions, pairs, review
     if len(candidates) != len(entries):
         issues.append(
             f"{len(entries)} translations vs {len(candidates)} enclosed text regions"
@@ -74,9 +121,11 @@ def match(entries: list[Entry], regions: list[Region], cfg: dict):
     pairs = []
     if len(entries) == len(candidates):
         for j, (e, (i, r)) in enumerate(zip(entries, candidates)):
-            if e.kind in {"small", "outside", "effect", "title"} or (
-                e.kind == "narration"
-            ) != (r.category == "rectangle"):
+            if (
+                e.kind in skip
+                or (e.kind == "title") != (r.category == "title")
+                or (e.kind == "narration") != (r.category == "rectangle")
+            ):
                 issues.append(f"entry {e.index}: incompatible category for region {i}")
             linked = (
                 j > 0 and r.group is not None and candidates[j - 1][1].group == r.group

@@ -18,6 +18,10 @@ def save_json(path: Path, data):
 
 def analyze(im, entries, cfg, folder, debug=False):
     detected = detect(im, cfg)
+    if entries and cfg.get("balloons_only") and any(e.kind == "title" for e in entries):
+        from .balloons import title_pair
+
+        detected = sorted(detected + title_pair(im), key=lambda r: r.text[1])
     if entries is None:
         regions = (
             detected
@@ -27,6 +31,14 @@ def analyze(im, entries, cfg, folder, debug=False):
         entries, pairs, issues = [], [], []
     else:
         regions, pairs, issues = match(entries, detected, cfg)
+    if cfg.get("preserve_textures"):
+        safe = []
+        for pair in pairs:
+            if regions[pair["region"] - 1].textured:
+                issues.append(f"entry {pair['entry']}: preserved textured background")
+            else:
+                safe.append(pair)
+        pairs = safe
     lookup = {p["region"]: p["entry"] for p in pairs}
     report = {
         "dimensions": im.size,

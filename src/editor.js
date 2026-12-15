@@ -21,6 +21,7 @@
     const [cx,cy] = center(region.body);
     const seeds = [[(l+u)/2,cy],[(x+r)/2,cy],[cx,(v+t)/2],[cx,(y+b)/2]];
     const fragments=[], attempts=[];
+    if(region.textured) seeds.push([(l+u)/2, v], [(l+u)/2,y], [(r+x)/2,v], [(r+x)/2,y]);
     for (const [sx,sy] of seeds) {
       const px = Math.floor(sx), py = Math.floor(sy);
       const a = P.bubbleBodyAt(doc,px,py);
@@ -48,6 +49,23 @@
     if (["light","dark"].includes(region.evidence) && region.outline?.length>=4) {
       const i=attempts.findIndex(a=>a && a[0]<=u && a[1]<=v && a[2]>=x && a[3]>=y);
       if (i>=0) return {bounds:region.body,seed:seeds[i].map(Math.floor),native:attempts[i],restricted:true};
+    }
+    if (region.textured && region.evidence==="dark") {
+      // Dark gradients fragment the native colour selection. The detected
+      // lettering must still lie inside the union of Studio's native bodies.
+      const covers=([a,b,c,d])=>attempts.some(box=>box && box[0]<=a && box[1]<=b && box[2]>=c && box[3]>=d);
+      if (region.spans?.length && region.spans.every(covers)) {
+        return {bounds:region.body,seed:seeds[0].map(Math.floor),native:attempts,fragmented:true};
+      }
+    }
+    if (region.category==="title") {
+      const seed=seeds[0].map(Math.floor);
+      const selection=O.wandAt(...seed,"replace",false);
+      O.deselect();
+      if (selection?.bounds) {
+        const [a,b,c,d]=areaBox(selection.bounds);
+        if (a<=u && b<=v && c>=x && d>=y) return {bounds:region.body,seed,native:[a,b,c,d],wand:true,restricted:true};
+      }
     }
     if (region.category==="rectangle") {
       for (const point of seeds) {
@@ -88,7 +106,9 @@
         }
       } else {
         // Detection assistance only. TypeR classifies and paints the area.
-        for (let row=t;row<b;row++) mask.fill(1,row*w+l,row*w+r);
+        for (const [left,top,right,bottom] of item.region.spans || [[l,t,r,b]]) {
+          for (let row=top;row<bottom;row++) mask.fill(1,row*w+left,row*w+right);
+        }
       }
       const grown = M.dilate(mask,w,h,Math.max(2,Math.min(5,Math.round(Math.min(r-l,b-t)*0.10))));
       const pieces = M.areasOf(grown,pixels,w,h,Math.max(4,Math.round((b-t)*.15)));
@@ -99,6 +119,7 @@
         ensure(x1>left && y1>top && x2<right && y2<bottom,"Mask approaches a bubble boundary");
       }
       item.source = selected.length ? "TypeRTextMask.detect" : ["dark","light"].includes(item.region.evidence) ? "local balloon geometry" : "local OCR";
+      if (item.region.textured) for (const a of pieces) a.plain=false;
       item.pieces = pieces;
     }
     if (detection.areas.some(a=>!used.has(a) && work.some(i=>intersects(areaBox(a),i.body.bounds)))) {
@@ -133,6 +154,17 @@
       source.fill(1,start+Math.max(0,u-margin),start+Math.min(width,u+w+margin));
     }
     for(let j=0;j<h;j++) mask.set(piece.data.subarray(j*w,(j+1)*w),(v+j)*width+u);
+    if (item.region.textured && item.region.evidence==="dark") {
+      // Exclude the neighbouring white characters and decorative outline
+      // from the donor map, including a margin around each candidate patch.
+      const highlights=new Uint8Array(mask.length);
+      for (let i=0;i<mask.length;i++) {
+        highlights[i]=Math.min(data[i*4],data[i*4+1],data[i*4+2])>95 ? 1 : 0;
+      }
+      const blocked=M.dilate(highlights,width,height,10);
+      for (let i=0;i<mask.length;i++) if (blocked[i]) source[i]=0;
+      ensure(source.some(Boolean),"No safe dark donors for inpainting");
+    }
     const output=await TypeRInpaint.inpaint({data,width,height,mask,source},{},()=>{});
     ensure(output?.length===data.length,"Invalid native inpaint result");
     // Forward the unmodified TypeR output to the editor's own clean layer.
@@ -166,7 +198,7 @@
 
   async function paste(doc,item,frameWidth) {
     const {entry,body} = item;
-    const [x,y] = center(body.bounds);
+    const [x,y] = item.region.anchor || center(body.bounds);
     const [l,,r] = body.bounds;
     const [sx,sy] = body.seed;
     O.wandAt(sx,sy,"replace",false);
@@ -189,14 +221,28 @@
       }
     }
     const colour=item.pieces[0].colour;
-    if (!profile && colour && (colour.r*.299+colour.g*.587+colour.b*.114)<128) {
+    if (item.region.evidence==="dark" && profile && ts.color?.red<128 && !item.lightOnDark) {
+      throw new Error("Dark profile text on dark background. Consider --light-on-dark");
+    }
+    if (item.lightOnDark && item.region.evidence==="dark" || !profile && colour && (colour.r*.299+colour.g*.587+colour.b*.114)<128) {
       ts.color={red:255,green:255,blue:255};
     }
     lt.textClickPoint={horizontal:0,vertical:0};
     lt.textShape=[{textType:"box",orientation:"horizontal",box:{
       width:(r-l)*frameWidth,height:1,autoHeight:true,verticalAlign:"center"}}];
     const stroke=profile?.stroke?.enabled ? structuredClone(profile.stroke) : null;
-    const original=P.newTextLayer(doc,params,stroke,entry.text);
+    let original=P.newTextLayer(doc,params,stroke,entry.text);
+    // Ask the Studio compositor for another layout if it stranded punctuation.
+    // Neither candidate inserts breaks nor edits the source string.
+    const isolated=layer=>{
+      const {lines}=P.layoutLayer(layer,doc);
+      return lines.length>1 && lines.some(line=>/^\p{P}+$/u.test(line.runs.map(run=>run.text).join("").trim()));
+    };
+    if (isolated(original) && frameWidth<.88) {
+      lt.textShape[0].box.width=(r-l)*.88;
+      const wider=P.newTextLayer(doc,params,stroke,entry.text);
+      if (!isolated(wider)) original=wider;
+    }
     const layer=P.centredOn(original,doc,x,y);
     const session={plan:{autoClean:false},text:{params:layer.params,stroke},layerName:entry.text};
     const result=JSON.parse(H.smartPasteCommit({documentId:doc.id,sessions:[session]}));
@@ -204,6 +250,7 @@
     item.id=result.layerIds[0];
     item.originalSize=ts.size;
     item.font=ts.fontPostScriptName;
+    if (profile) item.profileParams=structuredClone(getLayer(doc,item.id).params);
     ensure(getLayer(doc,item.id)?.kind==="text","Smart Paste returned an invalid layer");
     O.deselect();
   }
@@ -213,15 +260,15 @@
     const layout=P.layoutLayer(layer,doc), box=P.boxOf(layer,doc);
     const style=text.textStyleRange[0].textStyle;
     const [l,t,r,b]=item.body.bounds;
-    const [cx,cy]=center(item.body.bounds);
+    const [cx,cy]=item.region.anchor || center(item.body.bounds);
     ensure(!layout.overflow && box.left>l && box.top>t && box.right<r && box.bottom<b,
-           "Text exceeds native body for entry "+item.entry.index);
+           "Text exceeds native body for entry "+item.entry.index+" "+JSON.stringify([box,l,t,r,b,style.size,layout.overflow]));
     ensure(norm(text.textKey)===norm(item.entry.text),"Native reflow changed the wording");
     ensure(style.fontPostScriptName===item.font && fonts.get(item.font)?.ready,"Unexpected font");
     ensure(Math.abs(box.xMid-cx)<1 && Math.abs(box.yMid-cy)<1,"Native centering check failed");
     return {entry:item.entry.index,layer:item.id,body:item.body,maskSource:item.source,
       masks:item.pieces.map(a=>({box:areaBox(a),mode:a.plain?(a.pixels?"fillPlain-gradient":"fillPlain"):"TypeRInpaint.inpaint"})),
-      font:item.font,initialSize:item.originalSize,size:style.size,box,
+      color:style.color,font:item.font,initialSize:item.originalSize,harmonizedSize:item.suggestedSize,size:style.size,box,
       prefix:item.entry.prefix,horizontalScale:style.horizontalScale,verticalScale:style.verticalScale,
       leading:text.paragraphStyleRange[0].paragraphStyle.autoLeadingPercentage,
       lines:layout.lines.map(line=>line.runs.map(run=>run.text).join(""))};
@@ -283,7 +330,14 @@
         for (const item of work) {
           const pos=layers.findIndex(l=>l.id===item.id);
           ensure(pos>=0,"Harmonization lost a layer");
-          layers[pos]=P.centredOn(layers[pos],doc,...center(item.body.bounds));
+          const fitted=layers[pos].params.layerText.textStyleRange[0].textStyle.size;
+          item.suggestedSize=fitted;
+          if (item.profileParams && fitted>item.originalSize) {
+            // Keep Studio's original profile layout when a sparse page would
+            // otherwise enlarge the font beyond the publisher's preset.
+            layers[pos]={...layers[pos],params:item.profileParams};
+          }
+          layers[pos]=P.centredOn(layers[pos],doc,...(item.region.anchor || center(item.body.bounds)));
         }
         O.setLayers(layers,"Center individual bubble bodies");
         pages.push(work.map(i=>verify(doc,i)));

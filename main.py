@@ -89,6 +89,21 @@ def arguments(argv):
     parser.add_argument(
         "--page", type=int, help="process one page of a chapter, numbered from one"
     )
+    parser.add_argument(
+        "--proof",
+        action="store_true",
+        help="export partial proofs with unresolved non-dialogue entries and exit 3",
+    )
+    parser.add_argument(
+        "--light-on-dark",
+        action="store_true",
+        help="use white text on dark balloons while retaining profile font and metrics",
+    )
+    parser.add_argument(
+        "--preserve-textures",
+        action="store_true",
+        help="exclude textured dark balloons in proofs",
+    )
     parser.add_argument("--markers", type=Path, default=DEFAULT_MARKERS)
     parser.add_argument("--config", type=Path, default=DEFAULT_DETECTION)
     parser.add_argument(
@@ -324,6 +339,12 @@ def main(argv=None):
             cfg = settings(args.config)
             if args.balloons_only:
                 cfg["balloons_only"] = 1
+            if args.proof:
+                cfg["proof"] = 1
+                if args.preserve_textures:
+                    cfg["preserve_textures"] = 1
+            elif args.preserve_textures:
+                raise ValueError("--preserve-textures requires --proof")
             if args.doctor:
                 return doctor(info, args)
             if args.probe:

@@ -23,20 +23,22 @@ def verify_psd(path, width, height):
 
 def run_native(args, paths, pages, job, summary, log, font_dir):
     work = []
+    partial = False
     for n, path in enumerate(paths, 1):
         folder = job / f"page-{n:04}"
         matching = json.loads((folder / "matching.json").read_text())
         entries = pages.get(n, [])
-        if (
-            not entries
-            or matching["unassigned"]
-            or len(matching["proposals"]) != len(entries)
-        ):
+        incomplete = bool(matching["unassigned"]) or len(matching["proposals"]) != len(
+            entries
+        )
+        partial |= incomplete
+        if not matching["proposals"] or (incomplete and not args.proof):
             log(f"Page {n} requires review. No editor operations started.")
             summary["status"] = "review"
             return 3
         tasks = [
             {
+                "lightOnDark": args.light_on_dark,
                 "entry": asdict(entries[p["entry"] - 1]),
                 "region": matching["regions"][p["region"] - 1],
             }
@@ -47,7 +49,9 @@ def run_native(args, paths, pages, job, summary, log, font_dir):
         raise ValueError("choose a TypeR profile with fonts or --studio-defaults")
     styles = {}
     if args.profile:
-        prefixes = {entry.prefix for page in pages.values() for entry in page}
+        prefixes = {
+            task["entry"]["prefix"] for _, _, _, tasks in work for task in tasks
+        }
         styles = resolve_styles(
             args.profile, prefixes, summary["assets"]["font_postscript_names"]
         )
@@ -125,13 +129,16 @@ def run_native(args, paths, pages, job, summary, log, font_dir):
             log(
                 f"Page {index + 1} · PNG and PSD saved, dimensions and outside pixels verified"
             )
-    package_pngs(exported, job / "chapter.zip")
+    package_pngs(exported, job / ("proof.zip" if partial else "chapter.zip"))
     summary.update(
-        status="exported",
+        status="partial" if partial else "exported",
         native_verified=True,
         exported=True,
         typography="TypeR JSON style properties"
         if styles
         else "TypeR default font and size",
     )
+    if partial:
+        log("Partial proof only. Unassigned entries remain in matching.json")
+        return 3
     return 0

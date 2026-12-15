@@ -14,5 +14,7 @@
   "edge_high": 95,
   "ocr_scale": 1.5,
   "paper_threshold": 238,
-  "ink_threshold": 170
+  "ink_threshold": 170,
+  "dark_threshold": 238,
+  "dark_ink_threshold": 170
 }

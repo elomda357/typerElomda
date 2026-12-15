@@ -9,7 +9,7 @@ def regions_of(gray, cfg, inverted=False, rgb=None):
     height, width = gray.shape
     if inverted:
         gray = 255 - gray
-    block = cfg.get("paper_threshold", 238)
+    block = cfg["dark_threshold" if inverted else "paper_threshold"]
     kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, (5, 5))
     white = cv.morphologyEx(np.uint8(gray > block), cv.MORPH_OPEN, kernel)
     _, labels, stats, _ = cv.connectedComponentsWithStats(white)
@@ -32,7 +32,8 @@ def regions_of(gray, cfg, inverted=False, rgb=None):
         )
         body = cv.drawContours(np.zeros_like(local), [contour], 0, 1, -1)
         ink = np.uint8(
-            gray[y : y + h, x : x + w] < cfg.get("ink_threshold", 170)
+            gray[y : y + h, x : x + w]
+            < cfg["dark_ink_threshold" if inverted else "ink_threshold"]
         ) & cv.erode(body, np.ones((11, 11), np.uint8), borderValue=0)
         if ink.sum() < width**2 * 0.00014:
             continue
@@ -78,7 +79,9 @@ def regions_of(gray, cfg, inverted=False, rgb=None):
                 centres.append((a + c * 0.5, b + d * 0.5))
             (x0, y0), (x1, y1) = centres
             if (abs(x1 - x0) > 0.12 * w or (y1 - y0) > 0.36 * h) and (
-                not inverted or y1 - y0 > 0.36 * h and abs(x1 - x0) > 0.14 * w
+                not inverted
+                or y1 - y0 > 0.36 * h
+                and (abs(x1 - x0) > 0.14 * w or gaps.max() > 0.18 * h)
             ):
                 yy, xx = np.ogrid[:h, :w]
                 upper = (xx - x0) ** 2 + (yy - y0) ** 2 < (xx - x1) ** 2 + (
@@ -94,15 +97,41 @@ def regions_of(gray, cfg, inverted=False, rgb=None):
             tx, ty, tw, th = cv.boundingRect(letters)
             box = (x + bx, y + by, x + bx + bw, y + by + bh)
             text = (x + tx, y + ty, x + tx + tw, y + ty + th)
-            outline = [
-                (int(a) + x, int(b) + y)
-                for a, b in cv.approxPolyDP(outer, 1.5, True)[:, 0, :]
-            ]
+            outline = [(int(a) + x, int(b) + y) for a, b in outer[:, 0, :]]
             group = (index if not inverted else -index) if len(pieces) > 1 else None
             score = 1 - min(
                 1,
                 abs((tx + tw / 2 - bx) / bw - 0.5) + abs((ty + th / 2 - by) / bh - 0.5),
             )
+            # Ignore the low-clearance fringe, including tails. TypeR positions
+            # the rendered glyphs on this target, separately for each lobe.
+            core = cv.distanceTransform(np.pad(shape, 1), cv.DIST_L2, 5)[1:-1, 1:-1]
+            moments = cv.moments(np.maximum(core - 0.45 * core.max(), 0))
+            anchor = (
+                round(x + moments["m10"] / moments["m00"] + 0.5, 2),
+                round(y + moments["m01"] / moments["m00"] + 0.5, 2),
+            )
+            # A rectangle around a whole paragraph can overlap a curved border.
+            # Supply row extents of the ink as seeds for native mask dilation.
+            background = gray[y : y + h, x : x + w][(shape > 0) & (letters == 0)]
+            textured = bool(inverted and np.mean(background < 235) > 0.06)
+            spans = []
+            for row in np.flatnonzero(letters.any(axis=1)):
+                cols = np.flatnonzero(letters[row])
+                chunks = (
+                    np.split(cols, np.where(np.diff(cols) > 4)[0] + 1)
+                    if textured
+                    else [cols]
+                )
+                for chunk in chunks:
+                    spans.append(
+                        (
+                            x + int(chunk[0]),
+                            y + int(row),
+                            x + int(chunk[-1]) + 1,
+                            y + int(row) + 1,
+                        )
+                    )
             yield Region(
                 text,
                 box,
@@ -111,6 +140,9 @@ def regions_of(gray, cfg, inverted=False, rgb=None):
                 "bubble",
                 group,
                 "dark" if inverted else "light",
+                anchor,
+                spans,
+                textured,
             )
 
 
@@ -120,3 +152,73 @@ def detect_balloons(image, cfg):
         regions_of(gray, cfg, True)
     )
     return sorted(candidates, key=lambda r: r.text[1])
+
+
+def title_pair(image):
+    """Find a centered chapter number and subtitle on a black title card.
+
+    Require two small ornaments bracketing the number and a wider rule below
+    the subtitle. The original wordmark and credits never enter a mask.
+    """
+    gray = np.asarray(image.convert("L"))
+    width = image.width
+    rows = np.flatnonzero((gray > 48).any(axis=1))
+    if not rows.size:
+        return []
+    bands = []
+    for band in np.split(
+        rows, np.flatnonzero(np.diff(rows) > max(2, width // 200)) + 1
+    ):
+        top, bottom = int(band[0]), int(band[-1]) + 1
+        x, _, w, _ = cv.boundingRect(np.uint8(gray[top:bottom] > 48))
+        bands.append((x, top, x + w, bottom))
+    found = []
+    for i in range(len(bands) - 4):
+        group = bands[i : i + 5]
+        if any(abs((a + c) / 2 - width / 2) > 0.04 * width for a, b, c, d in group):
+            continue
+        if any(
+            not 0.02 * width < d - b < 0.075 * width
+            or not 0.055 * width < c - a < 0.45 * width
+            for a, b, c, d in group[1::2]
+        ):
+            continue
+        if any(d - b > 0.035 * width for a, b, c, d in group[::2]):
+            continue
+        if (
+            abs((group[0][2] - group[0][0]) - (group[2][2] - group[2][0]))
+            > 0.02 * width
+        ):
+            continue
+        if group[4][2] - group[4][0] < 0.28 * width:
+            continue
+        if group[-1][-1] - group[0][1] > 0.55 * width:
+            continue
+        if np.median(gray[group[0][1] : group[-1][3]]) > 4:
+            continue
+        boxes = []
+        for j in [1, 3]:
+            text = group[j]
+            margin = min(text[1] - group[j - 1][3], group[j + 1][1] - text[3]) - 2
+            if margin < 7:
+                break
+            left, t, r, b = (
+                width // 4,
+                text[1] - margin,
+                width - width // 4,
+                text[3] + margin,
+            )
+            boxes.append(
+                Region(
+                    text,
+                    (left, t, r, b),
+                    [(left, t), (r - 1, t), (r - 1, b - 1), (left, b - 1)],
+                    0.9,
+                    "title",
+                    evidence="dark",
+                    anchor=(width / 2, (t + b) / 2),
+                )
+            )
+        if len(boxes) == 2:
+            found.extend(boxes)
+    return found if len(found) == 2 else []
