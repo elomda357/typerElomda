@@ -80,6 +80,9 @@ def run_native(args, paths, pages, job, summary, log):
             app.download(png, "png")
             app.download(psd, "psd")
             verify_psd(psd, *matching["dimensions"])
+            reopened = app.upload(psd, "readback", f"verification-{index}.psd")
+            if reopened != len(layers):
+                raise BridgeError("PSD layer verification failed")
             qa = inspect_export(path, png, matching, folder / "comparison")
             save_json(folder / "native.json", layers)
             if qa["outside_proposed_bodies"] or any(
@@ -90,6 +93,7 @@ def run_native(args, paths, pages, job, summary, log):
                 )
             page = summary["pages"][index]
             page.update(
+                reopened_psd_text_layers=reopened,
                 cleaned=len(layers),
                 typeset=len(layers),
                 exported=True,

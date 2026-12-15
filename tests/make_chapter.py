@@ -4,13 +4,15 @@ from io import BytesIO
 from pathlib import Path
 import sys
 from zipfile import ZipFile
-from .synthetic import page, mixed_page
+from .synthetic import page, mixed_page, gradient_page
 
 
 def build(folder):
     folder.mkdir(parents=True, exist_ok=True)
     with ZipFile(folder / "raw.zip", "w") as archive:
-        for n, create in enumerate([page, mixed_page], 1):
+        for n, create in enumerate(
+            [page, mixed_page, gradient_page, lambda: gradient_page(True)], 1
+        ):
             buf = BytesIO()
             create().save(buf, "PNG")
             archive.writestr(f"{n}.png", buf.getvalue())
@@ -24,6 +26,12 @@ Page 2
 []: What a beautiful day!
 B: See you soon!
 B: Here we go.
+
+Page 3
+[]: A bright morning.
+
+Page 4
+[]: What a day!
 """)
 
 

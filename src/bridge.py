@@ -4,6 +4,7 @@ This transport makes no assumptions about TypeR editor signatures.
 """
 
 import base64
+import errno
 import json
 import os
 from pathlib import Path
@@ -239,4 +240,12 @@ class Electron:
                         continue
                     break
             if self.work:
-                self.work.cleanup()
+                # Chromium writes cache entries while its child processes exit.
+                for attempt in range(5):
+                    try:
+                        self.work.cleanup()
+                        break
+                    except OSError as error:
+                        if error.errno != errno.ENOTEMPTY or attempt == 4:
+                            raise
+                        time.sleep(0.2 * (attempt + 1))

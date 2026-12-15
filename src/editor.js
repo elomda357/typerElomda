@@ -19,16 +19,41 @@
     const [u,v,x,y] = region.text;
     const [cx,cy] = center(region.body);
     const seeds = [[(l+u)/2,cy],[(x+r)/2,cy],[cx,(v+t)/2],[cx,(y+b)/2]];
+    const fragments=[];
     for (const [sx,sy] of seeds) {
       const px = Math.floor(sx), py = Math.floor(sy);
       const a = P.bubbleBodyAt(doc,px,py);
       if (!a || !a.body) continue;
       const [left,top,right,bottom] = areaBox(a);
-      if (left>u || top>v || right<x || bottom<y) continue;
+      if (left>u || top>v || right<x || bottom<y) {
+        if (region.category==="rectangle" && Math.abs(top-t)<=3 && Math.abs(bottom-b)<=3) {
+          fragments.push({box:areaBox(a),seed:[px,py]});
+        }
+        continue;
+      }
       if (a.width*a.height > (r-l)*(b-t)*(region.group ? 4 : 1.6)) continue;
       // A connected pair can share a single native mask. Keep the detected lobe.
       const bounds = region.group ? [Math.max(left,l),Math.max(top,t),Math.min(right,r),Math.min(bottom,b)] : areaBox(a);
       return {bounds,seed:[px,py],native:areaBox(a)};
+    }
+    // A gradient can split TypeR's colour-based body into multiple strips.
+    // Require both native edges to agree with the detected closed rectangle.
+    const first=fragments.find(f=>Math.abs(f.box[0]-l)<=3);
+    const last=fragments.find(f=>Math.abs(f.box[2]-r)<=3);
+    if (first && last && first!==last) {
+      return {bounds:region.body,seed:first.seed,native:fragments.map(f=>f.box),fragmented:true};
+    }
+    if (region.category==="rectangle") {
+      for (const point of seeds) {
+        const seed=point.map(Math.floor);
+        const selection=O.wandAt(...seed,"replace",false);
+        O.deselect();
+        if (!selection?.bounds) continue;
+        const bounds=areaBox(selection.bounds);
+        if (bounds.every((v,i)=>Math.abs(v-region.body[i])<=3)) {
+          return {bounds,seed,native:bounds,wand:true};
+        }
+      }
     }
     throw new Error("No native bubble body enclosing the Korean text");
   }
@@ -74,19 +99,46 @@
     }
   }
 
+  function rows(data, stride, x, y, w, h) {
+    const packed=new Uint8ClampedArray(w*h*4);
+    for (let j=0;j<h;j++) {
+      const offset=((y+j)*stride+x)*4;
+      packed.set(data.subarray(offset,offset+w*4),j*w*4);
+    }
+    return packed;
+  }
+
+  async function inpaint(doc, item, piece) {
+    // Pass the original pixels and native mask to TypeR. Restrict candidate
+    // patches to nearby background so the editor cannot copy a bubble border.
+    const {width:w,height:h,left:x,top:y}=piece;
+    const [l,t,r,b]=item.body.bounds;
+    const pad=2*Math.min(w,h);
+    const left=Math.max(l+3,x-pad),top=Math.max(t+3,y-pad);
+    const width=Math.min(r-3,x+w+pad)-left,height=Math.min(b-3,y+h+pad)-top;
+    const u=x-left,v=y-top;
+    ensure(u>0 && v>0 && u+w<width && v+h<height,"Insufficient native inpaint context");
+    const data=rows(P.pagePixels(doc),doc.width,left,top,width,height);
+    const mask=new Uint8Array(width*height),source=new Uint8Array(mask.length);
+    const margin=Math.max(4,Math.floor(Math.min(w,h)*.6));
+    for(let j=0;j<height;j++) {
+      const start=j*width;
+      source.fill(1,start+Math.max(0,u-margin),start+Math.min(width,u+w+margin));
+    }
+    for(let j=0;j<h;j++) mask.set(piece.data.subarray(j*w,(j+1)*w),(v+j)*width+u);
+    const output=await TypeRInpaint.inpaint({data,width,height,mask,source},{},()=>{});
+    ensure(output?.length===data.length,"Invalid native inpaint result");
+    // Forward the unmodified TypeR output to the editor's own clean layer.
+    const pixels=rows(output,width,u,v,w,h);
+    const colour={r:pixels[0],g:pixels[1],b:pixels[2]};
+    return {...piece,pixels,colour,plain:true};
+  }
+
   async function clean(doc, work) {
     const plain = [];
     for (const item of work) {
       for (const piece of item.pieces) {
-        if (piece.plain) {
-          plain.push(piece);
-          continue;
-        }
-        O.chooseLayers([doc.state.layers[0].id]);
-        O.selectMask(piece.data,piece.width,piece.height,piece.left,piece.top,"Korean text");
-        const result = await O.contentAwareFill({output:"new"},()=>{});
-        ensure(result==="done","TypeR content-aware fill failed");
-        O.deselect();
+        plain.push(piece.plain ? piece : await inpaint(doc,item,piece));
       }
     }
     if (plain.length) {
@@ -99,8 +151,8 @@
       for (let i=0;i<a.data.length;i++) {
         if (!a.data[i]) continue;
         const p=4*((a.top+Math.floor(i/a.width))*doc.width+a.left+i%a.width);
-        ensure(Math.abs(pixels[p]-a.colour.r)<=1 && Math.abs(pixels[p+1]-a.colour.g)<=1 &&
-               Math.abs(pixels[p+2]-a.colour.b)<=1,"Residual pixels inside native plain mask");
+        const rgb=a.pixels ? a.pixels.subarray(i*4,i*4+3) : [a.colour.r,a.colour.g,a.colour.b];
+        ensure(rgb.every((v,c)=>Math.abs(pixels[p+c]-v)<=1),"Residual pixels inside native fill mask");
       }
     }
   }
@@ -149,7 +201,7 @@
     ensure(style.fontPostScriptName===item.font && fonts.get(item.font)?.ready,"Unexpected font");
     ensure(Math.abs(box.xMid-cx)<1 && Math.abs(box.yMid-cy)<1,"Native centering check failed");
     return {entry:item.entry.index,layer:item.id,body:item.body,maskSource:item.source,
-      masks:item.pieces.map(a=>({box:areaBox(a),mode:a.plain?"fillPlain":"contentAwareFill"})),
+      masks:item.pieces.map(a=>({box:areaBox(a),mode:a.plain?(a.pixels?"fillPlain-gradient":"fillPlain"):"TypeRInpaint.inpaint"})),
       font:item.font,initialSize:item.originalSize,size:style.size,box,
       lines:layout.lines.map(line=>line.runs.map(run=>run.text).join(""))};
   }
@@ -209,6 +261,24 @@
       current=documents[index];
       await A.switchDoc(current);
       ensure(current===P.app.doc,"Wrong export page");
+    },
+    async readback(name){
+      const expected=records.get(current);
+      const f=file(name);
+      await O.openBlob(f,name);
+      const doc=P.app.doc;
+      ensure(doc!==current && doc.name===name,"Could not reopen native PSD");
+      const texts=doc.state.layers.filter(l=>l.kind==="text");
+      ensure(texts.length===expected.length,"PSD text layer count changed");
+      const actual=texts.map(l=>l.params.layerText);
+      for(const item of expected) {
+        const index=actual.findIndex(t=>norm(t.textKey)===norm(item.entry.text)
+          && t.textStyleRange[0].textStyle.fontPostScriptName===item.font);
+        ensure(index>=0,"PSD text or font changed");
+        actual.splice(index,1);
+      }
+      await A.switchDoc(current);
+      return texts.length;
     },
     async prepare(kind){
       transfer=null;

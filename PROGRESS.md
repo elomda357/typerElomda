@@ -58,3 +58,9 @@ Read README.md for installation, detection and troubleshooting. See docs/QA.md f
 
 - The headless CLI processed an original two-page ZIP with seven translations, no supplied coordinates and built-in WildjessNormal. Native Temizle returned six and three detections, grouped into five and three areas. The outside lettering on page one was preserved. All seven proposals became TypeR text layers. Native harmonization read seven and resized two. Runtime 18.781 seconds. PNGs, layered PSD files and a chapter ZIP were generated. No changes outside the proposed bodies were found. All seven before/after crops were visually inspected. No visible Korean remnants in these flat-color tests.
 - First unattended launch got stuck at the optional tutorial. Added automatic Skip on the welcome screen. Native profile mapping is still unverified. Sample manhwa quality remains untested.
+
+## Four-page native chapter and PSD readback
+
+- Added a generated gradient and a striped test. The first content-aware attempt interrupted stripes. The driver now supplies a bounded source area to TypeRInpaint.inpaint, and forwards only the native result to TypeR's clean layer. TypeR also recognized a gradient and provided its own fill pixels.
+- Four-page runs passed with local detection (7.024 seconds) and native network detection (28.786 seconds). All nine translations were verified by reopening all four PSDs in TypeR. The engine reported seven harmonization reads and two size changes. Two extra rectangular backgrounds retained the default size. No pixels outside the matched bodies changed.
+- Exported a temporary style via the application UI to identify the JSON profile structure. No real user profile is available yet.

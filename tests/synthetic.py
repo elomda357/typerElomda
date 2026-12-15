@@ -41,3 +41,23 @@ def mixed_page():
     d.ellipse((70, 760, 450, 1040), fill="#363265", outline="black", width=3)
     d.text((250, 890), "반갑습니다", font=font, fill="white", anchor="mm")
     return im
+
+
+def gradient_page(textured=False):
+    im = Image.new("RGB", (640, 540), "#69827d")
+    draw = ImageDraw.Draw(im)
+    draw.rectangle((32, 30, 608, 508), fill="black")
+    for x in range(36, 605):
+        draw.line((x, 34, x, 504), fill=(150 + x // 6, 180 + x // 9, 255 - x // 6))
+    if textured:
+        draw.rectangle((36, 34, 604, 504), fill=(215, 215, 238))
+        for y in range(110, 420, 14):
+            draw.line((82, y, 554, y), fill=(187, 187, 210), width=6)
+    draw.text(
+        (315, 265),
+        "좋은 아침입니다",
+        font=ImageFont.truetype(os.environ["TEST_KOREAN_FONT"], 42),
+        fill="black",
+        anchor="mm",
+    )
+    return im
