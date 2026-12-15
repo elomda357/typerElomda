@@ -32,3 +32,8 @@ To resume, check the authorized repository with `git fetch origin --tags`, `git 
 - Diagnostic CLI accepts images, directories and ZIP chapters. Added private jobs with integrity-checked detection resume, JSON reports, raw inspection crops and overlays. Added Fontconfig inventory and Debian package preflight. Profile validation is structural JSON only.
 - Inspected the synthetic overlay. The first row is ordered left to right and the lower connected pair have their own boundaries. The outside lettering has a review label and unreliable OCR. No actual chapter has been seen.
 - 13 tests passed with Korean data. Electron was excluded from this run. The two-page ZIP test reported four proposals on each page, preserved the input checksum and produced ten raw crops. Non-detection mode exits 5 with export false.
+
+## Export validation utilities
+
+- A second synthetic image passed tests for vertical Hangul, a colored rectangle and white text on a dark ellipse. These cases do not establish performance on manhwa.
+- Tested dimension rejection, out-of-boundary pixel change counts, full-resolution comparison crops and byte-preserving PNG ZIP packaging with synthetic inputs. These helpers await actual TypeR exports.

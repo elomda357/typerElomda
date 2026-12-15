@@ -4,7 +4,7 @@ import unittest
 from src.script import parse
 from src.regions import match, Region
 from src.detect import settings, detect
-from tests.synthetic import page
+from tests.synthetic import page, mixed_page
 
 CFG = settings()
 
@@ -63,3 +63,14 @@ class MatchTests(unittest.TestCase):
         self.assertTrue(order[-1].group)
         self.assertEqual(order[-1].group, order[-2].group)
         self.assertGreater(order[-1].text[1], 2048)
+
+    @unittest.skipUnless(os.getenv("TEST_KOREAN_FONT"), "requires Korean font and OCR")
+    def test_vertical_and_colored(self):
+        entries = parse("[]: a\nB: b\nB: c")[1]
+        order, pairs, errors = match(entries, detect(mixed_page(), CFG), CFG)
+        self.assertFalse(errors)
+        self.assertEqual(len(pairs), 3)
+        self.assertEqual(order[0].category, "rectangle")
+        box = order[1].text
+        self.assertGreater(box[3] - box[1], 3 * (box[2] - box[0]))
+        self.assertEqual(order[1].evidence.replace(" ", ""), "안녕하세요")
