@@ -1,5 +1,14 @@
 # Engineering checkpoints
 
+## Current state · 2026-12-15 UTC
+
+The original application has been retrieved and launched. The native pipeline, reproducible fixture generator, tests and documentation are on the GitHub feature branch. Earlier access issues below are historical. See [QA](docs/QA.md) for the completed four-page run and [README](README.md) for reproduction commands. Validation on a real manhwa chapter is pending.
+
+The tested source milestone is 2705f41. All 21 tests passed with actual Studio enabled. A further network-detector repeat lost its Cloud executor connection after reaching the fourth page, so its final output is unconfirmed. The earlier 28.786-second network run and 7.024-second local-detection run completed. The application package, raw images, fonts and binary outputs are excluded from public history.
+
+To resume, fetch the feature branch, run the installer and preparation scripts in the README, then run the fixture generator or supply the authorized original assets. Inspect the exported comparison crops and the job-level QA report before delivery.
+
+
 ## 2026-12-14 · Repository and Linux preflight
 
 - Authenticated clone was empty. GitHub contents returned 404, refs returned 409, no branches, commits, tags, LFS objects or releases were available. V1 returned 404. No previous implementation was found.
