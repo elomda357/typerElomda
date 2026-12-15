@@ -47,3 +47,9 @@ To resume, check the authorized repository with `git fetch origin --tags`, `git 
 ## Latest checkpoint
 
 Read README.md for installation, detection and troubleshooting. See docs/QA.md for the measured results and unresolved native requirements. Run `scripts/launch.sh --doctor`, then `TEST_ELECTRON=/path/to/standalone/electron scripts/test.sh` to repeat the integrated checks. The branch is local. No remote push or pull request succeeded. A Git bundle and a source archive accompany the delivery.
+
+## GitHub restored and original application launched
+
+- The connector now has write permission. Both the empty main baseline and the original nine-commit feature branch were pushed. The authenticated GitHub release list now exposes V1 as a draft. The binary remains private and the release was left unchanged.
+- Verified the 107189140-byte amd64 package against GitHub SHA-256 71ee3fcaf59e9da5d12e4d9e41af233fdbc78b9018daf0965336f84c29f29160. Its Debian version is 0.1.11. Extracted to a private directory and launched opt/TypeR-Studio/typer-studio on isolated Xvfb. Used the live renderer, without modifying the package.
+- On generated inputs only, the renderer exposed TypeRPhotoshop.host.smartPasteCommit, bubbleBodyAt, TypeRTextMask, TypeRHarmonize and TypeRPSD. Verified Smart Paste layer creation, native wrapping and centering, plain color fill, native detector response, harmonization, PNG and PSD bytes during interactive integration. The native detection endpoint is external. First content-aware cleaning test on a white bubble copied nearby artwork, so plain areas need native fill instead. Connected bodies need recentering after harmonization.

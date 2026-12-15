@@ -3,6 +3,7 @@
 This transport makes no assumptions about TypeR editor signatures.
 """
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -37,7 +38,17 @@ PROBE = """(() => {
     return [name,!d ? "not exposed on window" : d.get ? "accessor" : typeof d.value]
   }))
   return {state:document.readyState, scheme:location.protocol, leads,
-          canvasCount:document.querySelectorAll("canvas").length}
+          canvasCount:document.querySelectorAll("canvas").length,
+          editorReady: Boolean(window.TypeRApp?.booted && window.TypeRPhotoshop?.host?.smartPasteCommit),
+          native: Object.fromEntries(Object.entries({
+            capture:window.TypeRPhotoshop?.host?.smartPasteCapture,
+            commit:window.TypeRPhotoshop?.host?.smartPasteCommit,
+            body:window.TypeRPhotoshop?.bubbleBodyAt,
+            clean:window.TypeRPhotoshop?.ops?.fillPlain,
+            align:window.TypeRPhotoshop?.centredOn,
+            harmony:window.TypeRHarmonize?.run, mask:window.TypeRTextMask?.detect,
+            export:window.TypeRApp?.exportImage, psd:window.TypeRPSD?.write
+          }).map(([k,v])=>[k,typeof v==="function"]))}
 })()""" % json.dumps(LEADS)
 
 
@@ -127,8 +138,13 @@ class Electron:
                 ):
                     raise BridgeError("rejected non-local renderer endpoint")
                 self.ws = connect(endpoint, proxy=None, open_timeout=3, close_timeout=1)
-                if self.probe()["state"] == "complete":
-                    return
+                while time.monotonic() < deadline:
+                    report = self.probe()
+                    if report["state"] == "complete" and (
+                        report["scheme"] != "typer:" or report["editorReady"]
+                    ):
+                        return
+                    time.sleep(0.15)
                 self.ws.close()
                 self.ws = None
                 last = "document still loading"
@@ -137,6 +153,12 @@ class Electron:
         raise BridgeError(f"renderer startup timed out: {last}")
 
     def probe(self):
+        result = self.evaluate(PROBE)
+        if not isinstance(result, dict) or "leads" not in result:
+            raise BridgeError("renderer probe failed")
+        return result
+
+    def evaluate(self, expression):
         self.seq += 1
         self.ws.send(
             json.dumps(
@@ -144,7 +166,9 @@ class Electron:
                     "id": self.seq,
                     "method": "Runtime.evaluate",
                     "params": {
-                        "expression": PROBE,
+                        "expression": expression,
+                        "awaitPromise": True,
+                        "userGesture": True,
                         "returnByValue": True,
                         "throwOnSideEffect": False,
                     },
@@ -156,10 +180,43 @@ class Electron:
             msg = json.loads(self.ws.recv(timeout=max(0, deadline - time.monotonic())))
             if msg.get("id") != self.seq:
                 continue
-            result = msg.get("result", {}).get("result", {}).get("value")
-            if not isinstance(result, dict) or "leads" not in result:
-                raise BridgeError("renderer probe failed")
-            return result
+            payload = msg.get("result", {})
+            if "error" in msg or "exceptionDetails" in payload:
+                message = payload.get("result", {}).get(
+                    "description", "CDP evaluation failed"
+                )
+                raise BridgeError(message.splitlines()[0][:320])
+            return payload.get("result", {}).get("value")
+
+    def invoke(self, method, *args):
+        return self.evaluate(
+            "window.typerJob["
+            + json.dumps(method)
+            + "](..."
+            + json.dumps(args, allow_nan=False)
+            + ")"
+        )
+
+    def upload(self, path, method, name):
+        self.invoke("resetInput")
+        with path.open("rb") as stream:
+            while chunk := stream.read(384 * 1024):
+                self.invoke("append", base64.b64encode(chunk).decode("ascii"))
+        return self.invoke(method, name)
+
+    def download(self, path, kind):
+        length = self.invoke("prepare", kind)
+        if not isinstance(length, int) or length <= 0:
+            raise BridgeError(f"empty {kind} export")
+        with path.open("xb") as stream:
+            for start in range(0, length, 384 * 1024):
+                stream.write(
+                    base64.b64decode(
+                        self.invoke("chunk", start, 384 * 1024), validate=True
+                    )
+                )
+        if path.stat().st_size != length:
+            raise BridgeError(f"incomplete {kind} export")
 
     def __exit__(self, *exc):
         try:
