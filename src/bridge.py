@@ -144,6 +144,11 @@ class Electron:
                         report["scheme"] != "typer:" or report["editorReady"]
                     ):
                         return
+                    if report["scheme"] == "typer:" and report["native"]["commit"]:
+                        self.evaluate("""(() => {
+                          if (document.body.innerText.includes("Welcome to TypeR Studio"))
+                            Array.from(document.querySelectorAll("button")).find(b=>b.innerText==="Skip")?.click()
+                        })()""")
                     time.sleep(0.15)
                 self.ws.close()
                 self.ws = None

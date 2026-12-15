@@ -14,7 +14,10 @@ def inspect_export(original: Path, exported: Path, matching: dict, folder: Path)
     with Image.open(check(exported)) as probe:
         if (
             probe.format != "PNG"
-            or "A" in probe.getbands()
+            or (
+                "A" in probe.getbands()
+                and probe.getchannel("A").getextrema() != (255, 255)
+            )
             or "transparency" in probe.info
         ):
             raise ValueError("expected opaque PNG export")

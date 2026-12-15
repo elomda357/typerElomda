@@ -29,13 +29,14 @@ from src.assets import (
 )
 from src.bridge import Electron
 from src.detect import settings, DEFAULT_DETECTION
+from src.native import run_native
 from src.report import analyze, save_json
 from src.script import parse, DEFAULT_MARKERS
 
 
 def arguments(argv):
     parser = ArgumentParser(
-        description="TypeR integration preflight and Korean detection. Editing is unavailable until TypeR is verified."
+        description="TypeR Studio chapter automation and Korean detection"
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -61,6 +62,25 @@ def arguments(argv):
         metavar="POSTSCRIPT_NAME",
         help="require an exact Fontconfig PostScript name (repeatable)",
     )
+    parser.add_argument(
+        "--typer", type=Path, help="trusted TypeR executable for native editing"
+    )
+    parser.add_argument(
+        "--temizle",
+        action="store_true",
+        help="send pages to the external TypeR text detection service",
+    )
+    parser.add_argument(
+        "--studio-defaults",
+        action="store_true",
+        help="explicitly use TypeR default typography for temporary tests",
+    )
+    parser.add_argument(
+        "--frame-width",
+        type=float,
+        default=0.76,
+        help="fraction of detected body width supplied to TypeR",
+    )
     parser.add_argument("--markers", type=Path, default=DEFAULT_MARKERS)
     parser.add_argument("--config", type=Path, default=DEFAULT_DETECTION)
     parser.add_argument(
@@ -70,6 +90,10 @@ def arguments(argv):
         "--timeout", type=int, default=30, help="renderer startup timeout in seconds"
     )
     opts = parser.parse_args(argv)
+    if not 0 < opts.frame_width < 1:
+        parser.error("frame width must lie between 0 and 1")
+    if opts.temizle and (not opts.typer or opts.detect_only):
+        parser.error("--temizle needs a native editing run with --typer")
     if opts.timeout < 1:
         parser.error("positive timeout required")
     if opts.expect_font and not opts.fonts:
@@ -78,9 +102,11 @@ def arguments(argv):
         if not opts.input or not opts.output:
             parser.error("--input and --output are required")
         if not opts.detect_only and not (
-            opts.translation and opts.profile and opts.fonts
+            opts.translation and (opts.studio_defaults or (opts.profile and opts.fonts))
         ):
-            parser.error("editing requires --translation, --profile and --fonts")
+            parser.error(
+                "editing requires --translation and either --studio-defaults or --profile with --fonts"
+            )
     return opts
 
 
@@ -244,10 +270,12 @@ def process(args, pages, cfg, info):
                     f"Page {number}/{len(paths)} · {count} regions · {proposed}/{len(entries)} provisional matches"
                 )
                 save_json(job / "qa.json", summary)
+            if not args.detect_only and args.typer:
+                return run_native(args, paths, pages, job, summary, log)
         if not args.detect_only:
             summary["status"] = "native_unavailable"
             log(
-                "Editing blocked. No verified TypeR editing driver. No cleaning, typesetting or export performed."
+                "Editing blocked. Supply --typer /path/to/typer-studio. No cleaning, typesetting or export performed."
             )
             return 5
         summary["status"] = "review" if review else "analyzed"
@@ -256,6 +284,8 @@ def process(args, pages, cfg, info):
     except BaseException as exc:
         summary["status"] = "failed"
         summary["error"] = type(exc).__name__
+        if isinstance(exc, RuntimeError):
+            summary["detail"] = str(exc)[:320]
         log(f"Stopped: {type(exc).__name__}")
         raise
     finally:
@@ -287,7 +317,6 @@ def main(argv=None):
                             {
                                 "assets": info,
                                 "renderer": app.probe(),
-                                "native_editing_ready": False,
                             },
                             indent=2,
                         )

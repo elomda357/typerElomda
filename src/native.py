@@ -1,0 +1,110 @@
+"""One isolated TypeR session processes a validated chapter."""
+
+from dataclasses import asdict
+import json
+from pathlib import Path
+import struct
+from .bridge import Electron, BridgeError
+from .report import save_json
+from .validation import inspect_export, package_pngs
+
+
+def verify_psd(path, width, height):
+    with path.open("rb") as stream:
+        header = stream.read(26)
+    if (
+        len(header) != 26
+        or header[:6] != b"8BPS\x00\x01"
+        or struct.unpack(">II", header[14:22]) != (height, width)
+    ):
+        raise BridgeError("invalid PSD signature or dimensions")
+
+
+def run_native(args, paths, pages, job, summary, log):
+    work = []
+    for n, path in enumerate(paths, 1):
+        folder = job / f"page-{n:04}"
+        matching = json.loads((folder / "matching.json").read_text())
+        entries = pages.get(n, [])
+        if (
+            not entries
+            or matching["unassigned"]
+            or len(matching["proposals"]) != len(entries)
+        ):
+            log(f"Page {n} requires review. No editor operations started.")
+            summary["status"] = "review"
+            return 3
+        tasks = [
+            {
+                "entry": asdict(entries[p["entry"] - 1]),
+                "region": matching["regions"][p["region"] - 1],
+            }
+            for p in matching["proposals"]
+        ]
+        work.append((path, folder, matching, tasks))
+    if not args.studio_defaults or args.profile or args.fonts:
+        raise BridgeError(
+            "TypeR profile mapping is unverified. Only explicit --studio-defaults jobs without a profile or fonts are enabled."
+        )
+    log("Starting TypeR under Xvfb")
+    with Electron(args.typer, args.timeout) as app:
+        probe = app.probe()
+        if probe["scheme"] != "typer:" or not all(probe["native"].values()):
+            raise BridgeError("TypeR editing interfaces unavailable")
+        summary["renderer"] = probe
+        app.evaluate(Path(__file__).with_name("editor.js").read_text())
+        for n, (path, folder, matching, tasks) in enumerate(work, 1):
+            size = app.upload(path, "open", f"page-{n:04}{path.suffix.lower()}")
+            if size != matching["dimensions"]:
+                raise BridgeError("TypeR decoded page dimensions differ from input")
+            page = summary["pages"][n - 1]
+            if args.temizle:
+                log(f"Page {n} · TypeR native network detection")
+                page["detector"] = app.invoke("detect", max(1, args.timeout - 5) * 1000)
+            else:
+                page["detector"] = {"source": "local OCR"}
+            count = app.invoke("edit", tasks, args.frame_width)
+            if count != len(tasks):
+                raise BridgeError("missing TypeR layer")
+            log(f"Page {n} · TypeR masked, cleaned and committed {count} native layers")
+        result = app.invoke("harmonize")
+        summary["harmonization"] = result["harmonization"]
+        log(f"Native harmonization read {result['harmonization']['read']} text layers")
+        exported = []
+        for index, (path, folder, matching, tasks) in enumerate(work):
+            layers = result["pages"][index]
+            if len(layers) != len(tasks):
+                raise BridgeError("native layer count changed")
+            app.invoke("select", index)
+            png, psd = folder / "edited.png", folder / "editable.psd"
+            app.download(png, "png")
+            app.download(psd, "psd")
+            verify_psd(psd, *matching["dimensions"])
+            qa = inspect_export(path, png, matching, folder / "comparison")
+            save_json(folder / "native.json", layers)
+            if qa["outside_proposed_bodies"] or any(
+                not c["changed_pixels_in_body_box"] for c in qa["crops"]
+            ):
+                raise BridgeError(
+                    f"Page {index + 1} failed changed-pixel validation. Inspect comparison.json"
+                )
+            page = summary["pages"][index]
+            page.update(
+                cleaned=len(layers),
+                typeset=len(layers),
+                exported=True,
+                outside_changes=qa["outside_proposed_bodies"],
+                png_sha256=qa["export_sha256"],
+            )
+            exported.append(png)
+            log(
+                f"Page {index + 1} · PNG and PSD saved, dimensions and outside pixels verified"
+            )
+    package_pngs(exported, job / "chapter.zip")
+    summary.update(
+        status="exported",
+        native_verified=True,
+        exported=True,
+        typography="TypeR default font and size",
+    )
+    return 0
