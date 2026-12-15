@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Command-line entry point for the TypeR integration workbench."""
+
+from argparse import ArgumentParser
+from contextlib import ExitStack
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from time import monotonic
+from zipfile import BadZipFile
+from PIL import Image
+import cv2
+from websockets.exceptions import WebSocketException
+
+from src.assets import (
+    IMAGES,
+    FONTS,
+    check,
+    digest,
+    files,
+    font_names,
+    open_page,
+    package_info,
+    profile_data,
+)
+from src.bridge import Electron
+from src.detect import settings, DEFAULT_DETECTION
+from src.report import analyze, save_json
+from src.script import parse, DEFAULT_MARKERS
+
+
+def arguments(argv):
+    parser = ArgumentParser(
+        description="TypeR integration preflight and Korean detection. Editing is unavailable until TypeR is verified."
+    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--doctor",
+        action="store_true",
+        help="check local dependencies and supplied assets",
+    )
+    mode.add_argument(
+        "--probe",
+        type=Path,
+        metavar="EXECUTABLE",
+        help="inspect a trusted local Electron renderer via Xvfb",
+    )
+    mode.add_argument(
+        "--detect-only", action="store_true", help="analyze without editing"
+    )
+    for flag in ("input", "translation", "profile", "fonts", "output", "deb", "resume"):
+        parser.add_argument("--" + flag, type=Path)
+    parser.add_argument("--markers", type=Path, default=DEFAULT_MARKERS)
+    parser.add_argument("--config", type=Path, default=DEFAULT_DETECTION)
+    parser.add_argument(
+        "--debug", action="store_true", help="include full-resolution raw crops"
+    )
+    parser.add_argument(
+        "--timeout", type=int, default=30, help="renderer startup timeout in seconds"
+    )
+    opts = parser.parse_args(argv)
+    if opts.timeout < 1:
+        parser.error("positive timeout required")
+    if not (opts.doctor or opts.probe):
+        if not opts.input or not opts.output:
+            parser.error("--input and --output are required")
+        if not opts.detect_only and not (
+            opts.translation and opts.profile and opts.fonts
+        ):
+            parser.error("editing requires --translation, --profile and --fonts")
+    return opts
+
+
+def inspect_assets(args, stack):
+    info = {}
+    directory = None
+    if args.deb:
+        info["package"] = package_info(args.deb)
+    if args.profile:
+        profile_data(args.profile)
+        info["profile"] = {"sha256": digest(args.profile), "schema_verified": False}
+    if args.fonts:
+        paths = stack.enter_context(files(args.fonts, FONTS))
+        info["font_postscript_names"] = font_names(paths)
+        info["renderer_font_use_verified"] = False
+        if args.probe:
+            directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            for n, path in enumerate(paths):
+                shutil.copyfile(path, directory / f"{n}{path.suffix}")
+    return info, directory
+
+
+def doctor(info, opts):
+    required = ["tesseract", "fc-scan", "Xvfb", "xvfb-run", "xauth", "dpkg-deb"]
+    deps = {name: bool(shutil.which(name)) for name in required}
+    if deps["tesseract"]:
+        langs = subprocess.run(
+            ["tesseract", "--list-langs"], capture_output=True, text=True, timeout=10
+        )
+        deps["kor"] = langs.returncode == 0 and "kor" in langs.stdout.splitlines()
+    if opts.input:
+        with files(opts.input, IMAGES) as paths:
+            info["pages"] = []
+            for path in paths:
+                with open_page(path) as im:
+                    info["pages"].append({"size": im.size, "sha256": digest(path)})
+    print(
+        json.dumps(
+            {"dependencies": deps, "assets": info, "native_editing_ready": False},
+            indent=2,
+        )
+    )
+    return 0 if all(deps.values()) else 4
+
+
+def fingerprint(path, entries, cfg, debug):
+    # Invalidate cached diagnostics when input, script, configuration or source changes.
+    sources = sorted(Path(__file__).resolve().with_name("src").glob("*.py")) + [
+        Path(__file__)
+    ]
+    return hashlib.sha256(
+        repr((digest(path), entries, cfg, debug, [digest(p) for p in sources])).encode()
+    ).hexdigest()
+
+
+def restore(source, folder, key):
+    if not source or not (source / "complete.json").is_file():
+        return None
+    previous = json.loads((source / "complete.json").read_text())
+    if previous["key"] != key:
+        return None
+    items = previous["files"]
+    if not {"matching.json", "overlay.png"} <= items.keys():
+        return None
+    for name, value in items.items():
+        if (
+            Path(name).name != name
+            or not (source / name).is_file()
+            or digest(source / name) != value
+        ):
+            return None
+    for name in items:
+        shutil.copyfile(source / name, folder / name)
+    return json.loads((folder / "matching.json").read_text())
+
+
+def process(args, pages, cfg, info):
+    args.output.mkdir(exist_ok=True, parents=True)
+    job = Path(tempfile.mkdtemp(prefix="job-", dir=args.output))
+    print(f"Job {job}", flush=True)
+    start = monotonic()
+    summary = {
+        "status": "running",
+        "mode": "detection" if args.detect_only else "editing",
+        "assets": info,
+        "pages": [],
+        "native_verified": False,
+        "exported": False,
+    }
+
+    def log(message):
+        with (job / "run.log").open("a") as f:
+            print(f"{monotonic() - start:.3f}s {message}", file=f)
+        print(message, flush=True)
+
+    try:
+        with files(args.input, IMAGES) as paths:
+            if any(n > len(paths) for n in pages):
+                raise ValueError("script includes a page beyond the input chapter")
+            review = False
+            for number, path in enumerate(paths, 1):
+                folder = job / f"page-{number:04}"
+                folder.mkdir()
+                entries = pages.get(number, [])
+                key = fingerprint(path, entries, cfg, args.debug)
+                report = restore(
+                    args.resume / folder.name if args.resume else None, folder, key
+                )
+                reused = report is not None
+                if not reused:
+                    with open_page(path) as im:
+                        report = analyze(im, entries, cfg, folder, args.debug)
+                save_json(
+                    folder / "complete.json",
+                    {
+                        "key": key,
+                        "files": {p.name: digest(p) for p in folder.iterdir()},
+                    },
+                )
+                if args.translation and number not in pages:
+                    summary.setdefault("missing_script_pages", []).append(number)
+                    review = True
+                review |= bool(report["issues"])
+                count = len(report["regions"])
+                proposed = len(report["proposals"])
+                summary["pages"].append(
+                    {
+                        "page": number,
+                        "detected": count,
+                        "proposed": proposed,
+                        "entries": len(entries),
+                        "reused": reused,
+                        "issues": report["issues"],
+                        "dimensions": report["dimensions"],
+                    }
+                )
+                log(
+                    f"Page {number}/{len(paths)} · {count} regions · {proposed}/{len(entries)} provisional matches"
+                )
+                save_json(job / "qa.json", summary)
+        if not args.detect_only:
+            summary["status"] = "native_unavailable"
+            log(
+                "Editing blocked. No verified TypeR editing driver. No cleaning, typesetting or export performed."
+            )
+            return 5
+        summary["status"] = "review" if review else "analyzed"
+        log("Detection only. No edited images generated.")
+        return 3 if args.translation and review else 0
+    except BaseException as exc:
+        summary["status"] = "failed"
+        summary["error"] = type(exc).__name__
+        log(f"Stopped: {type(exc).__name__}")
+        raise
+    finally:
+        summary["seconds"] = round(monotonic() - start, 3)
+        save_json(job / "qa.json", summary)
+
+
+def main(argv=None):
+    args = arguments(argv)
+    try:
+        with ExitStack() as stack:
+            info, font_dir = inspect_assets(args, stack)
+            pages = {}
+            if args.translation:
+                script = check(args.translation)
+                if script.stat().st_size > 16 * 1024**2:
+                    raise ValueError("script exceeds 16 MiB")
+                pages = parse(script.read_text(encoding="utf-8-sig"), args.markers)
+                info["translation_counts"] = {
+                    n: len(lines) for n, lines in pages.items()
+                }
+            cfg = settings(args.config)
+            if args.doctor:
+                return doctor(info, args)
+            if args.probe:
+                with Electron(args.probe, args.timeout, font_dir) as app:
+                    print(
+                        json.dumps(
+                            {
+                                "assets": info,
+                                "renderer": app.probe(),
+                                "native_editing_ready": False,
+                            },
+                            indent=2,
+                        )
+                    )
+                return 0
+            return process(args, pages, cfg, info)
+    except (
+        BadZipFile,
+        ValueError,
+        Image.DecompressionBombError,
+        FileNotFoundError,
+        SyntaxError,
+    ) as error:
+        print(f"Invalid input: {error}", file=sys.stderr)
+        return 2
+    except (
+        OSError,
+        RuntimeError,
+        WebSocketException,
+        subprocess.SubprocessError,
+        MemoryError,
+        cv2.error,
+    ) as error:
+        print(f"Processing failure: {error}", file=sys.stderr)
+        return 4
+
+
+if __name__ == "__main__":
+    sys.exit(main())
