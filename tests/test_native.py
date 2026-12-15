@@ -1,0 +1,148 @@
+"""Exercise a supplied installation. No network detector is used by these tests."""
+
+from contextlib import redirect_stdout
+import io
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from zipfile import ZipFile
+
+from main import main
+from src.profile import resolve_styles
+from .make_chapter import build
+from .synthetic import page
+
+
+def style():
+    return {
+        "name": "External font",
+        "prefixes": ["B:"],
+        "textType": "inherit",
+        "textProps": {
+            "typeUnit": "pixelsUnit",
+            "layerText": {
+                "textStyleRange": [
+                    {
+                        "from": 0,
+                        "to": 100,
+                        "textStyle": {
+                            "fontPostScriptName": "NanumGothic",
+                            "fontName": "NanumGothic",
+                            "fontStyleName": "Regular",
+                            "size": 28,
+                            "impliedFontSize": 28,
+                            "horizontalScale": 90,
+                            "verticalScale": 100,
+                            "autoLeading": True,
+                            "color": {"red": 0, "green": 0, "blue": 0},
+                        },
+                    }
+                ],
+                "paragraphStyleRange": [
+                    {
+                        "from": 0,
+                        "to": 100,
+                        "paragraphStyle": {
+                            "alignment": "center",
+                            "autoLeadingPercentage": 1.1,
+                        },
+                    }
+                ],
+            },
+        },
+    }
+
+
+class ProfileTests(unittest.TestCase):
+    def test_exact_and_unique(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "profile.json"
+            s = style()
+            path.write_text(json.dumps({"styles": [s]}))
+            self.assertEqual(resolve_styles(path, {"B:"}, ["NanumGothic"]), {"B:": s})
+            with self.assertRaises(ValueError):
+                resolve_styles(path, {"P:"}, ["NanumGothic"])
+            with self.assertRaises(ValueError):
+                resolve_styles(path, {"B:"}, ["NanumGothicBold"])
+            path.write_text(json.dumps({"styles": [s, s]}))
+            with self.assertRaises(ValueError):
+                resolve_styles(path, {"B:"}, ["NanumGothic"])
+
+
+@unittest.skipUnless(
+    os.getenv("TEST_TYPER") and os.getenv("TEST_KOREAN_FONT"),
+    "requires TypeR Studio and NanumGothic",
+)
+class NativeTests(unittest.TestCase):
+    def run_job(self, root, *args):
+        with redirect_stdout(io.StringIO()):
+            status = main(
+                [
+                    "--typer",
+                    os.environ["TEST_TYPER"],
+                    "--translation",
+                    str(root / "script.txt"),
+                    "--output",
+                    str(root / "output"),
+                    "--timeout",
+                    "60",
+                    *args,
+                ]
+            )
+        job = next((root / "output").glob("job-*"))
+        qa = json.loads((job / "qa.json").read_text())
+        self.assertEqual(status, 0, qa)
+        self.assertTrue(qa["native_verified"])
+        self.assertTrue(all(p["outside_changes"] == 0 for p in qa["pages"]))
+        self.assertTrue(
+            all(p["entries"] == p["reopened_psd_text_layers"] for p in qa["pages"])
+        )
+        return job, qa
+
+    def test_native_chapter(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build(root)
+            job, qa = self.run_job(
+                root, "--input", str(root / "raw.zip"), "--studio-defaults"
+            )
+            self.assertEqual([p["typeset"] for p in qa["pages"]], [4, 3, 1, 1])
+            self.assertEqual(qa["pages"][0]["detected"], 5)
+            with ZipFile(job / "chapter.zip") as z:
+                self.assertEqual(len(z.namelist()), 4)
+                self.assertIsNone(z.testzip())
+            methods = set()
+            for path in job.glob("page-*/native.json"):
+                for item in json.loads(path.read_text()):
+                    self.assertEqual(item["font"], "WildjessNormal")
+                    methods.update(m["mode"] for m in item["masks"])
+            self.assertEqual(
+                methods, {"fillPlain", "fillPlain-gradient", "TypeRInpaint.inpaint"}
+            )
+
+    def test_external_profile(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            page().save(root / "raw.png")
+            (root / "script.txt").write_text(
+                "B: Hello.\nB: Welcome.\nB: A new day!\n//: Let us go."
+            )
+            (root / "profile.json").write_text(json.dumps({"styles": [style()]}))
+            with ZipFile(root / "fonts.zip", "w") as z:
+                z.write(os.environ["TEST_KOREAN_FONT"], "font.ttf")
+            job, qa = self.run_job(
+                root,
+                "--input",
+                str(root / "raw.png"),
+                "--fonts",
+                str(root / "fonts.zip"),
+                "--profile",
+                str(root / "profile.json"),
+            )
+            self.assertEqual(qa["loaded_styles"][0]["source"], "local")
+            for item in json.loads((job / "page-0001/native.json").read_text()):
+                self.assertEqual(item["font"], "NanumGothic")
+                self.assertEqual(item["horizontalScale"], 90)
+                self.assertEqual(item["leading"], 1.1)

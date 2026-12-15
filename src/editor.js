@@ -5,6 +5,7 @@
   const O = P.ops, H = P.host, fonts = window.TypeRFonts;
   const ensure = (value, why) => { if (!value) throw new Error(why); };
   const documents = [], records = new Map();
+  const styles = new Map();
   let parts = [], transfer, current, detection;
   const file = name => new File(parts.splice(0), name);
   const getLayer = (doc, id) => doc.state.layers.find(l => l.id === id);
@@ -158,33 +159,45 @@
   }
 
   async function paste(doc,item,frameWidth) {
-    const {entry,body,region} = item;
+    const {entry,body} = item;
     const [x,y] = center(body.bounds);
     const [l,,r] = body.bounds;
     const [sx,sy] = body.seed;
     O.wandAt(sx,sy,"replace",false);
     const capture=JSON.parse(H.smartPasteCapture({trigger:{source:"manual",lastSource:"wand",lastClick:{x:sx,y:sy}}}));
     ensure(capture.documentId===doc.id && capture.selectionBounds,"Smart Paste capture failed");
+    const profile=styles.get(entry.prefix);
+    ensure(!styles.size || profile,"No matching style for "+entry.prefix);
     const style = {...P.app.textDefaults};
-    const face = fonts.get(style.font);
-    ensure(face?.ready && !fonts.isMissing(style.font),"Missing TypeR default font "+style.font);
-    const params=P.paramsFromStyle(style,entry.text,null,style.size);
+    const params=profile ? structuredClone(profile.textProps) :
+      P.paramsFromStyle(style,entry.text,null,style.size);
     const lt=params.layerText;
+    const ts=lt.textStyleRange[0].textStyle;
+    const face=fonts.get(ts.fontPostScriptName);
+    ensure(face?.ready && !fonts.isMissing(ts.fontPostScriptName),"Missing TypeR font "+ts.fontPostScriptName);
+    if (profile) {
+      lt.textKey=entry.text;
+      for (const runs of [lt.textStyleRange,lt.paragraphStyleRange]) {
+        runs[0].from=0;
+        runs[0].to=entry.text.length;
+      }
+    }
     const colour=item.pieces[0].colour;
-    if (colour && (colour.r*.299+colour.g*.587+colour.b*.114)<128) {
-      lt.textStyleRange[0].textStyle.color={red:255,green:255,blue:255};
+    if (!profile && colour && (colour.r*.299+colour.g*.587+colour.b*.114)<128) {
+      ts.color={red:255,green:255,blue:255};
     }
     lt.textClickPoint={horizontal:0,vertical:0};
     lt.textShape=[{textType:"box",orientation:"horizontal",box:{
       width:(r-l)*frameWidth,height:1,autoHeight:true,verticalAlign:"center"}}];
-    const original=P.newTextLayer(doc,params,null,entry.text);
+    const stroke=profile?.stroke?.enabled ? structuredClone(profile.stroke) : null;
+    const original=P.newTextLayer(doc,params,stroke,entry.text);
     const layer=P.centredOn(original,doc,x,y);
-    const session={plan:{autoClean:false},text:{params:layer.params},layerName:entry.text};
+    const session={plan:{autoClean:false},text:{params:layer.params,stroke},layerName:entry.text};
     const result=JSON.parse(H.smartPasteCommit({documentId:doc.id,sessions:[session]}));
     ensure(result.layerIds?.length===1,"Smart Paste did not create exactly one layer");
     item.id=result.layerIds[0];
-    item.originalSize=style.size;
-    item.font=style.font;
+    item.originalSize=ts.size;
+    item.font=ts.fontPostScriptName;
     ensure(getLayer(doc,item.id)?.kind==="text","Smart Paste returned an invalid layer");
     O.deselect();
   }
@@ -203,13 +216,28 @@
     return {entry:item.entry.index,layer:item.id,body:item.body,maskSource:item.source,
       masks:item.pieces.map(a=>({box:areaBox(a),mode:a.plain?(a.pixels?"fillPlain-gradient":"fillPlain"):"TypeRInpaint.inpaint"})),
       font:item.font,initialSize:item.originalSize,size:style.size,box,
+      prefix:item.entry.prefix,horizontalScale:style.horizontalScale,verticalScale:style.verticalScale,
+      leading:text.paragraphStyleRange[0].paragraphStyle.autoLeadingPercentage,
       lines:layout.lines.map(line=>line.runs.map(run=>run.text).join(""))};
   }
 
   window.typerJob={
     resetInput(){parts=[];},
     append(data){parts.push(Uint8Array.from(atob(data),c=>c.charCodeAt(0)));},
-    async font(name){await fonts.addFiles([file(name)]);},
+    async profile(mapping){
+      const loaded=[];
+      for (const [prefix,style] of Object.entries(mapping)) {
+        const s=style.textProps.layerText.textStyleRange[0].textStyle;
+        const ps=s.fontPostScriptName;
+        await fonts.ensure(ps,s.fontName,s.fontName,s.fontStyleName);
+        const face=fonts.get(ps);
+        ensure(face?.ready && face.postScriptName===ps && !face.guessed && !fonts.isMissing(ps),
+          "TypeR could not load exact face "+ps);
+        styles.set(prefix,style);
+        loaded.push({prefix,name:style.name,font:ps,source:face.source,size:s.size});
+      }
+      return loaded;
+    },
     async open(name){
       const f=file(name);
       await O.openBlob(f,name);

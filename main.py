@@ -125,7 +125,7 @@ def inspect_assets(args, stack):
         if missing:
             raise ValueError("missing exact font variants: " + ", ".join(missing))
         info["renderer_font_use_verified"] = False
-        if args.probe:
+        if args.probe or args.typer:
             directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))
             for n, path in enumerate(paths):
                 shutil.copyfile(path, directory / f"{n}{path.suffix}")
@@ -194,7 +194,7 @@ def restore(source, folder, key):
     return json.loads((folder / "matching.json").read_text())
 
 
-def process(args, pages, cfg, info):
+def process(args, pages, cfg, info, font_dir):
     if args.input.is_dir() and args.output.resolve().is_relative_to(
         args.input.resolve()
     ):
@@ -271,7 +271,7 @@ def process(args, pages, cfg, info):
                 )
                 save_json(job / "qa.json", summary)
             if not args.detect_only and args.typer:
-                return run_native(args, paths, pages, job, summary, log)
+                return run_native(args, paths, pages, job, summary, log, font_dir)
         if not args.detect_only:
             summary["status"] = "native_unavailable"
             log(
@@ -322,7 +322,7 @@ def main(argv=None):
                         )
                     )
                 return 0
-            return process(args, pages, cfg, info)
+            return process(args, pages, cfg, info, font_dir)
     except (
         BadZipFile,
         ValueError,

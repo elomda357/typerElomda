@@ -64,3 +64,8 @@ Read README.md for installation, detection and troubleshooting. See docs/QA.md f
 - Added a generated gradient and a striped test. The first content-aware attempt interrupted stripes. The driver now supplies a bounded source area to TypeRInpaint.inpaint, and forwards only the native result to TypeR's clean layer. TypeR also recognized a gradient and provided its own fill pixels.
 - Four-page runs passed with local detection (7.024 seconds) and native network detection (28.786 seconds). All nine translations were verified by reopening all four PSDs in TypeR. The engine reported seven harmonization reads and two size changes. Two extra rectangular backgrounds retained the default size. No pixels outside the matched bodies changed.
 - Exported a temporary style via the application UI to identify the JSON profile structure. No real user profile is available yet.
+
+## External font and style preparation
+
+- Used Studio's export dialog to create a temporary style JSON and verified the styles, prefixes and textProps schema. The driver applies the corresponding exported layer properties, while preserving the original JSON file. Exact face checks use Fontconfig, TypeRFonts.ensure, live layer styles and PSD readback. An external NanumGothic ZIP passed a separate four-entry test with size 28, horizontal scale 90 and leading 1.1.
+- The full 21-test run passed in 13.978 seconds, with the TypeR chapter, TypeR profile, Korean OCR and Electron tests all enabled. No licensed production sample, font or user profile has been tested.

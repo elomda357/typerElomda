@@ -142,7 +142,8 @@ class Electron:
                 while time.monotonic() < deadline:
                     report = self.probe()
                     if report["state"] == "complete" and (
-                        report["scheme"] != "typer:" or report["editorReady"]
+                        (self.args and report["scheme"] == "file:")
+                        or report["editorReady"]
                     ):
                         return
                     if report["scheme"] == "typer:" and report["native"]["commit"]:

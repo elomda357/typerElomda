@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import struct
 from .bridge import Electron, BridgeError
+from .profile import resolve_styles
 from .report import save_json
 from .validation import inspect_export, package_pngs
 
@@ -20,7 +21,7 @@ def verify_psd(path, width, height):
         raise BridgeError("invalid PSD signature or dimensions")
 
 
-def run_native(args, paths, pages, job, summary, log):
+def run_native(args, paths, pages, job, summary, log, font_dir):
     work = []
     for n, path in enumerate(paths, 1):
         folder = job / f"page-{n:04}"
@@ -42,17 +43,25 @@ def run_native(args, paths, pages, job, summary, log):
             for p in matching["proposals"]
         ]
         work.append((path, folder, matching, tasks))
-    if not args.studio_defaults or args.profile or args.fonts:
-        raise BridgeError(
-            "TypeR profile mapping is unverified. Only explicit --studio-defaults jobs without a profile or fonts are enabled."
+    if args.studio_defaults and (args.profile or args.fonts):
+        raise ValueError("choose a TypeR profile with fonts or --studio-defaults")
+    styles = {}
+    if args.profile:
+        prefixes = {entry.prefix for page in pages.values() for entry in page}
+        styles = resolve_styles(
+            args.profile, prefixes, summary["assets"]["font_postscript_names"]
         )
+        summary["assets"]["profile"]["schema_verified"] = True
     log("Starting TypeR under Xvfb")
-    with Electron(args.typer, args.timeout) as app:
+    with Electron(args.typer, args.timeout, font_dir) as app:
         probe = app.probe()
         if probe["scheme"] != "typer:" or not all(probe["native"].values()):
             raise BridgeError("TypeR editing interfaces unavailable")
         summary["renderer"] = probe
         app.evaluate(Path(__file__).with_name("editor.js").read_text())
+        if styles:
+            summary["loaded_styles"] = app.invoke("profile", styles)
+            summary["assets"]["renderer_font_use_verified"] = True
         for n, (path, folder, matching, tasks) in enumerate(work, 1):
             size = app.upload(path, "open", f"page-{n:04}{path.suffix.lower()}")
             if size != matching["dimensions"]:
@@ -109,6 +118,8 @@ def run_native(args, paths, pages, job, summary, log):
         status="exported",
         native_verified=True,
         exported=True,
-        typography="TypeR default font and size",
+        typography="TypeR JSON style properties"
+        if styles
+        else "TypeR default font and size",
     )
     return 0
