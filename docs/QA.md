@@ -1,51 +1,52 @@
-# Verification report · 2026-12-15 UTC
+# Native TypeR verification · 2026-12-15 UTC
 
-## Acceptance decision
+**Synthetic workflow passed. Production sample pending.** No real chapter, original style file or licensed font archive was provided for this run. The earlier 11-entry script passed parsing only. No claim is made about real manhwa matching, the reported 800 × 15000 size or the ash and “Now...” regions.
 
-**Incomplete.** No native TypeR function ran. There is no edited sample, chapter ZIP, PSD or editable project. No comparison with prior outputs was possible.
+## Runtime
 
-The authenticated clone of elomda357/typerElomda was empty. There were no branches, tags, commits or Git LFS pointers. GitHub returned 409 for refs, an empty releases list and 404 for V1. A later check still showed size zero. Both supplied screenshots show the release creation form. The original Debian package, raw chapter, typography profile, licensed fonts and previous implementation remain unavailable. The repository is public. GitHub rejected the initial baseline push with HTTP 403. Cloud's access check identified a missing repository selection for the connector.
+The original V1 draft asset was retrieved with authorized GitHub access and left unpublished. Debian metadata identified TypeR Studio 0.1.11 amd64. Size was 107189140 bytes. Verified SHA-256 was `71ee3fcaf59e9da5d12e4d9e41af233fdbc78b9018daf0965336f84c29f29160`. The application was extracted privately and ran with normal Electron sandboxing on Xvfb. No binary modifications or redistribution were needed.
 
-| Requested sample measurement | Observed |
+The host was Debian 13 amd64 with a two-CPU quota, 8 GiB memory and no dedicated GPU device observed. Rootless setup succeeded. Privileged installation was not tested. Python 3.12.14 and Tesseract 5.5.0 were used. The separate Electron transport smoke test used Electron 41.0.2.
+
+## Recorded four-page run
+
+The fixture generator created a ZIP and script with nine entries. It supplied no coordinates to the editing process. Local OCR and contour analysis proposed the reading order and groups. TypeR's external detector produced 13 detections grouped into 10 areas by native mask analysis. Nine areas were assigned, one outside sound effect was preserved and flagged for review. No script entry was left unmatched.
+
+| Page | Original and exported size | Detector count | Grouped areas | Cleaned | Typeset | Text layers reopened |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 720 × 2640 | 6 | 5 | 4 | 4 | 4 |
+| 2 | 600 × 1100 | 3 | 3 | 3 | 3 | 3 |
+| 3 | 640 × 540 | 2 | 1 | 1 | 1 | 1 |
+| 4 | 640 × 540 | 2 | 1 | 1 | 1 | 1 |
+
+The native detector run completed in 28.786 s. A second configuration using local detection assistance completed in 7.024 s. Each generated four full-resolution PNGs, four layered PSDs and an ordered ZIP. Reopening each PSD in Studio verified text, font and count. PNG comparisons found zero changed pixels outside proposed bodies on every page.
+
+These results describe the completed run at the inpainting and PSD readback milestone. The 21-test regression suite also passed after adding external styles, in 13.978 seconds with zero skips. The suite includes a complete local-detection TypeR chapter and a separate external-profile run.
+
+### PNG hashes for the recorded native detector run
+
+| Page | SHA-256 |
 | --- | --- |
-| English entries parsed | 11, including entry 8 linked to 7 |
-| Raw dimensions and detection count | Unknown |
-| Entries with verified location | 0 of 11 |
-| Cleaned and typeset | 0 and 0 |
-| Entries still awaiting assignment | 11 |
-| Export dimensions and processing time | No run |
-| Visual inspection | No raw or edited page available |
+| 1 | `4c8b5758124df98763c43608b78e3522a0ddfe6c9e20c2d1984bd70b54ead6e2` |
+| 2 | `42172e8bb7a925fb29726ee0d01217b56cf84024d33e44bec2d132fa028bb2b9` |
+| 3 | `e51c7a63e0a3b73f1d53aa54f5e406f60e5d74afe14fa9a1b35884c36ac175f3` |
+| 4 | `1e39c6bc5490376174a2c517c2be1bb101b605bc4025938fdab9d3c61804b1c6` |
 
-The reported 800 × 15000 dimensions and profile settings are unverified. All visual criteria remain open, including the residual lettering checks at the ash and “Now...” entries, SFX preservation and connected dialogue alignment.
+## Native execution evidence
 
-## Completed and tested
+- The bridge waited for the real typer: renderer, dismissed optional first-run onboarding and opened pages via TypeRPhotoshop.ops.openBlob.
+- TypeRTextMask.detect returned network masks from Temizle on synthetic pages. TypeRTextMask.areasOf and dilate analyzed the matched lettering. TypeRPhotoshop.bubbleBodyAt identified interiors. Color changes can split a gradient into strips, so the driver checks both edges against the detected rectangle. A native wand selection provided matching bounds for the textured rectangle.
+- TypeRPhotoshop.ops.fillPlain applied native solid or gradient fill pixels. Early content-aware fills copied a border and broke stripe continuity. The final textured test used TypeRInpaint.inpaint with a restricted local sampling area and sent the native result to the clean layer. No hand retouching was performed.
+- TypeRPhotoshop.host.smartPasteCapture and smartPasteCommit created one editable layer per entry. TypeR's paragraph layout, layoutLayer and centredOn provided line wrapping, glyph bounds and positioning. The adapter supplies an initial paragraph frame and target body. It does not recreate the full interactive panel's style-selection logic.
+- TypeRHarmonize.run processed all documents together. It reported seven reads and two size changes. Both connected entries ended at size 36 from the application's default 38. The gradient and patterned rectangles retained their initial size. A native recentering pass resolved movement toward the connected neck.
+- TypeRApp.exportImage wrote image/png to a private file, and TypeRPSD.write generated the editable documents. PSD is the verified editable format. No separate proprietary project format has been established.
 
-All 18 tests passed together in 3.063 seconds on Debian 13 amd64, Python 3.12.14, Tesseract 5.5.0, Xvfb and standalone Electron 41.0.2. The host allowed two CPU equivalents, 8 GiB of memory and initially about 7.5 GiB of disk. No GPU device was observed. No shell CPU cutoff was reported. A cloud session deadline was unavailable. Approved commands were needed for networking and local sockets. Rootless Debian setup succeeded. No credentials are required by the local tests.
+## Visual and profile checks
 
-- The Electron smoke test connected to a sandboxed test window over loopback CDP, verified one canvas and absent TypeR globals and removed the session directory. The npm Electron downloader initially failed to connect. The official archive was downloaded through the configured proxy and verified against the npm package checksum.
-- The private supplied translation parsed correctly. Separate tests exercised comments, markers, page boundaries, multiline entries, Unicode and connected relationships.
-- The generated 720 × 2640 test strip produced five regions, four proposals and one outside region held for review. Detection took 0.861 seconds in the recorded single-page CLI run. The overlay was visually inspected. It showed separate connected bodies and the intended left-to-right order. The initial pass missed the outside lettering. Contrast analysis recovered its location with unreliable OCR. No source artwork was used.
-- Another generated image exercised a colored rectangular box, vertical Hangul and light text on a dark ellipse. A two-page synthetic ZIP retained its checksum. Tests covered input ordering, invalid inputs, resuming and damaged cache detection.
-- Comparison and packaging helpers in src/validation.py were tested on synthetic PNGs. They verify dimensions, count changes outside proposed boundaries, save full-resolution side-by-side crops and previews, and preserve PNG bytes in ZIP archives. They cannot establish native provenance or visual quality.
-- The Debian inspection utility was exercised on the Xvfb package. Fontconfig scanned NanumGothic and the missing-variant check failed as expected.
+All nine synthetic before/after crops were inspected. The connected entries occupied different bodies. No obvious residual Hangul or damaged outlines were visible in the inspected matches. Light text on a dark background, the gradient and the final stripe fill looked intact at the tested sizes. These examples have simple artificial backgrounds. Pixel comparisons cannot rule out damage inside arbitrary real-art bubbles.
 
-## Partial, untested and blocked work
+A separate test used Studio's own temporary JSON export with a test style updated to use a NanumGothic font ZIP. All four test entries reopened with the correct font. Live properties showed size 28, 90% horizontal scale, 100% vertical scale and leading 1.1. The intended six styles, stroke and capitalization fidelity, punctuation variants and real font availability remain unverified.
 
-The privileged Debian installer was written but untested. Detection and matching are provisional. Real manhwa performance, outside text classification, complex panels, thought and shouting distinctions, and native font selection are unverified. No native integration is claimed for any of the following leads.
+## Outstanding validation
 
-| Capability | Evidence still needed |
-| --- | --- |
-| Native detection and masking | Identify local models or service requirements and verify TypeRTextMask behavior |
-| Bubble bodies and optical alignment | Verify bubbleBodyAt and autoAlignLayers context, geometry and glyph bounds |
-| Cleaning and inpainting | Confirm native masks follow original lettering and preserve boundaries and artwork |
-| Smart Paste, line breaks and harmonization | Verify smartPasteCommit, TypeRBreaks and Harmonize with the actual profile and exact fonts |
-| Rendering, PNG, project and PSD | Exercise supported save paths and verify original dimensions and layer fidelity |
-
-No lead has a confirmed signature or even confirmed existence in the target version. External authentication, model, CPU and GPU requirements remain unknown. No proprietary assets were redistributed. Discord work was deferred.
-
-## Resume
-
-1. Confirm connector access and fetch the current remote before publishing any local checkpoint. If upstream now has its own history, integrate the feature commits on a branch based on that history and preserve existing work.
-2. Obtain access to the authorized, preferably private, asset location. Check releases, LFS and script versions. Run the doctor commands in the README and verify package origin and license.
-3. Exercise the read-only probe, then confirm permitted application interfaces in a disposable project. Verify native detection first. Use local detection assistance only where needed. Implement and test the native editing driver before enabling export.
-4. Run the original sample. Require 11 verified assignments and matching native layers. Compare every crop with the raw image, review changed pixels outside matched bodies, check fonts and inspect the complete page. Record timing and any defects, then repeat after fixes.
+Run the original chapter and supplied typography assets when available. Confirm script order, preserve SFX, check residual pixels in every body and compare against any authorized reference pages. Test larger chapters for memory usage. Ambiguous bodies, unusual art, outside-text assignments, mixed style runs and dynamic presets remain limitations. The network detector may be rate limited or unavailable. No Discord integration was implemented.
