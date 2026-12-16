@@ -1,6 +1,18 @@
 # Engineering checkpoints
 
-## Final private proof · 2026-12-15 UTC
+## Phase 2 · Real chapter retest · 2026-12-16 UTC
+
+The updated controller processed the original 12 pages from scratch under Xvfb with Studio 0.1.11, two virtual CPUs and 8 GiB. The original DOCX, font archive and JSON export were staged again. The command took **206.397 seconds** against a 600-second target. The first Phase 2 run took 215.399 seconds. The previous chapter proof took 448.803 seconds. Including the additional comparison crops, verified archives and three comparison books brings the final time to 270.345 seconds. One-time font staging added 7.118 seconds. These timings exclude human review, tests, report writing and delivery.
+
+- Local geometry and matching yielded 129 regions. Studio cleaned and placed 128 of 130 script entries. Page 8 entry 5 and page 10 entry 10 remain untouched over detailed artwork. The controller reported partial status and exit code 3. Do not publish as a complete translation.
+- Native TextShapeR supplied 328 alternatives for 125 eligible layers. The controller evaluated 191, accepting 104 first choices, 15 second choices and 6 third choices. Two titles and one outlined note used the earlier path. Line breaks changed on 104 entries. Sizes grew on 108, shrank on 14 and stayed unchanged on 6.
+- Native fitting primitives were orchestrated by the controller. No independent Auto Fit command was verified. The harmonization pass reported 127 reads. The controller restored fitted parameters on 65 layers. Studio independently reopened every PSD and validated all 128 text layers. Adobe Photoshop was not tested.
+- All dimensions, wording, font identities and masks matched their reference checks. Zero pixels changed outside the matched contours compared with the Studio decode. All 128 placements were visually reviewed. Eight changed crops were rechecked after the last sizing adjustment, and the other 120 were byte-identical. Review short line groupings and size differences between connected shouts before publication.
+- All 31 tests passed in 35.002 seconds with native integration enabled. Full job data, overlays and crops remain private. No runtime LLM or remote detector was used.
+
+To reproduce, follow the [chapter instructions](README.md) in a fresh output directory without --resume, then run the [comparison commands](docs/phase2.md). Keep the earlier job for comparison only. The adapter depends on the tested preview panel implementation. Revalidate it before changing Studio versions.
+
+## Phase 1 private proof · 2026-12-15 UTC
 
 A single unattended run on the actual 12-page chapter took 448.803 seconds. All 12 PNGs and PSDs exported and 128 of 130 entries were placed. Two effects stay in Korean. Exit 3 and the partial status are intentional. The final 28-test suite passed in 28.936 seconds, including the two-page isolated proof and packaging regression. Ruff and node syntax checks passed. See [chapter evidence](docs/chapter-proof.md) and the [CLI instructions](README.md). The PR remains in draft pending safe artwork reconstruction. The private deliverables are outside Git.
 

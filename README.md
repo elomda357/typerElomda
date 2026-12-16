@@ -1,6 +1,6 @@
 # TypeR Studio automation on Linux
 
-This CLI drives the original TypeR Studio desktop application under Xvfb. It matches English entries to Korean text regions, cleans only matched areas and exports full-resolution PNGs, an ordered ZIP and layered PSDs. **Real-chapter proof available privately.** The first 12-page trial placed 128 of 130 entries. Two effects over artwork require review. See [QA](docs/QA.md) and [development checkpoints](PROGRESS.md).
+This CLI drives the original TypeR Studio desktop application under Xvfb. It matches English entries to Korean text regions, cleans only matched areas and exports full-resolution PNGs, an ordered ZIP and layered PSDs. **Real-chapter proof available privately.** The Phase 2 run processed all 12 pages in 206.397 seconds and placed 128 of 130 entries. Studio reopened all 12 PSDs and verified the 128 editable text layers. Two effects over artwork require review. See [QA](docs/QA.md) and [development checkpoints](PROGRESS.md).
 
 ## Phase 2 defaults
 
