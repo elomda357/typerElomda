@@ -8,7 +8,9 @@ from .assets import open_page, check, digest
 from .report import save_json
 
 
-def inspect_export(original: Path, exported: Path, matching: dict, folder: Path):
+def inspect_export(
+    original: Path, exported: Path, matching: dict, folder: Path, *, crops_enabled=True
+):
     """Report changes outside proposals and untouched regions for human review."""
     folder.mkdir(parents=True, exist_ok=False)
     with Image.open(check(exported)) as probe:
@@ -38,10 +40,11 @@ def inspect_export(original: Path, exported: Path, matching: dict, folder: Path)
                 raise ValueError("missing body boundary")
             mask.polygon(outline, fill=1)
             entry = prop["entry"]
-            pair = Image.new("RGB", (2 * (box[2] - box[0]), box[3] - box[1]))
-            pair.paste(before.crop(box), (0, 0))
-            pair.paste(after.crop(box), (pair.width // 2, 0))
-            pair.save(folder / f"entry-{entry:04}.png")
+            if crops_enabled:
+                pair = Image.new("RGB", (2 * (box[2] - box[0]), box[3] - box[1]))
+                pair.paste(before.crop(box), (0, 0))
+                pair.paste(after.crop(box), (pair.width // 2, 0))
+                pair.save(folder / f"entry-{entry:04}.png")
             changed = int(
                 np.any(
                     np.asarray(before.crop(box)) != np.asarray(after.crop(box)), axis=2
@@ -56,12 +59,13 @@ def inspect_export(original: Path, exported: Path, matching: dict, folder: Path)
             )
             total += int(changed.sum())
             outside += int((changed & ~np.asarray(allowed.crop(tile))).sum())
-        for im in (before, after):
-            im.thumbnail((640, 4096))
-        pair = Image.new("RGB", (before.width * 2, before.height))
-        pair.paste(before, (0, 0))
-        pair.paste(after, (before.width, 0))
-        pair.save(folder / "preview.png")
+        if crops_enabled:
+            for im in (before, after):
+                im.thumbnail((640, 4096))
+            pair = Image.new("RGB", (before.width * 2, before.height))
+            pair.paste(before, (0, 0))
+            pair.paste(after, (before.width, 0))
+            pair.save(folder / "preview.png")
     result = {
         "dimensions": matching["dimensions"],
         "export_sha256": digest(exported),

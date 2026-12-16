@@ -31,6 +31,9 @@ class ComparisonTests(unittest.TestCase):
             self.assertEqual(result["changed_pixels"], 2)
             with Image.open(root / "qa" / "entry-0001.png") as crop:
                 self.assertEqual(crop.size, (20, 10))
+            fast = inspect_export(a, b, matching, root / "minimal", crops_enabled=False)
+            self.assertEqual(fast, result)
+            self.assertFalse(list((root / "minimal").glob("*.png")))
             package_pngs([b, a], root / "test.zip")
             with ZipFile(root / "test.zip") as archive:
                 self.assertEqual(archive.read("0001.png"), b.read_bytes())

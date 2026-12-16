@@ -6,6 +6,8 @@
   const ensure = (value, why) => { if (!value) throw new Error(why); };
   const documents = [], records = new Map();
   const styles = new Map();
+  let settings;
+  const times={body:0,mask:0,clean:0,paste:0,generation:0,evaluation:0,center:0,harmony:0};
   let input, transfer, current, detection;
   function file(name, bytes) {
     const f=input.files[0];
@@ -255,6 +257,9 @@
     if (item.lightOnDark && item.region.evidence==="dark" || !profile && colour && (colour.r*.299+colour.g*.587+colour.b*.114)<128) {
       ts.color={red:255,green:255,blue:255};
     }
+    // Smart Paste resolves implied sizes to the nominal profile size on
+    // commit. Measure the same nominal size before the first fitting trial.
+    if ((settings.shape || settings.fit) && ts.impliedFontSize) ts.impliedFontSize=ts.size;
     const singleWord=!/\s/u.test(entry.text);
     if (singleWord) frameWidth=Math.max(frameWidth,.88);
     if (item.region.textured && !singleWord) frameWidth=Math.min(frameWidth,.62);
@@ -274,14 +279,19 @@
       const wider=P.newTextLayer(doc,params,stroke,entry.text);
       if (!isolated(wider)) original=wider;
     }
+    if ((settings.shape || settings.fit) && ["bubble","rectangle"].includes(item.region.category)) {
+      original=typerShapes.choose(doc,item,original,x,y,times);
+    }
+    const started=performance.now();
     const layer=P.centredOn(original,doc,x,y);
-    const session={plan:{autoClean:false},text:{params:layer.params,stroke},layerName:entry.text};
+    times.center+=performance.now()-started;
+    const session={plan:{autoClean:false},text:{params:layer.params,stroke,target:{x,y}},layerName:entry.text};
     const result=JSON.parse(H.smartPasteCommit({documentId:doc.id,sessions:[session]}));
     ensure(result.layerIds?.length===1,"Smart Paste did not create exactly one layer");
     item.id=result.layerIds[0];
     item.originalSize=ts.size;
     item.font=ts.fontPostScriptName;
-    if (profile) item.profileParams=structuredClone(getLayer(doc,item.id).params);
+    if (profile || item.fit) item.profileParams=structuredClone(getLayer(doc,item.id).params);
     ensure(getLayer(doc,item.id)?.kind==="text","Smart Paste returned an invalid layer");
     O.deselect();
   }
@@ -297,7 +307,10 @@
     ensure(norm(text.textKey)===norm(item.entry.text),"Native reflow changed the wording");
     ensure(style.fontPostScriptName===item.font && fonts.get(item.font)?.ready,"Unexpected font");
     ensure(Math.abs(box.xMid-cx)<1 && Math.abs(box.yMid-cy)<1,"Native centering check failed");
-    return {entry:item.entry.index,layer:item.id,body:item.body,maskSource:item.source,
+    typerShapes.validate(item,layout);
+    item.finalText=text.textKey;
+    item.finalSize=style.size;
+    return {fit:item.fit,entry:item.entry.index,layer:item.id,body:item.body,maskSource:item.source,
       masks:item.pieces.map(a=>({box:areaBox(a),mode:a.plain?(a.pixels?"fillPlain-gradient":"fillPlain"):"TypeRInpaint.inpaint"})),
       color:style.color,font:item.font,initialSize:item.originalSize,harmonizedSize:item.suggestedSize,size:style.size,box,
       prefix:item.entry.prefix,horizontalScale:style.horizontalScale,verticalScale:style.verticalScale,
@@ -306,6 +319,10 @@
   }
 
   window.typerJob={
+    async configure(opts){
+      settings=opts;
+      await typerShapes.configure(opts);
+    },
     fileInput(){
       input=document.createElement("input");
       input.type="file";
@@ -345,16 +362,28 @@
     },
     async edit(tasks,frameWidth){
       const doc=current;
+      let start=performance.now();
       const work=tasks.map(item=>{try{return {...item,body:analyzeBody(doc,item.region)}}catch(e){throw new Error("Body "+item.entry.index+": "+e)}});
+      times.body+=performance.now()-start;
+      start=performance.now();
       try{masks(doc,work)}catch(e){throw new Error("Mask: "+e)}
+      times.mask+=performance.now()-start;
+      start=performance.now();
       try{await clean(doc,work)}catch(e){throw new Error("Cleaning: "+e)}
+      times.clean+=performance.now()-start;
+      start=performance.now();
+      const nested=times.generation+times.evaluation+times.center;
       for (const item of work) try {await paste(doc,item,frameWidth)}catch(e){throw new Error("Paste "+item.entry.index+": "+e)}
+      times.paste+=performance.now()-start-(times.generation+times.evaluation+times.center-nested);
       records.set(doc,work);
       ensure(new Set(work.map(i=>i.id)).size===tasks.length,"Duplicate layer ids");
       return work.length;
     },
     async harmonize(){
+      const started=performance.now();
       const result=await window.TypeRHarmonize.run(documents,{rules:{refit:true}});
+      times.harmony=performance.now()-started;
+      const final=performance.now();
       const pages=[];
       for(const doc of documents){
         await A.switchDoc(doc);
@@ -366,6 +395,18 @@
           ensure(pos>=0,"Harmonization lost a layer");
           const fitted=layers[pos].params.layerText.textStyleRange[0].textStyle.size;
           item.suggestedSize=fitted;
+          if(item.fit){
+            // The plan is specific to this body and ranked shape. Keep the
+            // harmonizer's change only when it preserves that exact fit.
+            const original=item.profileParams.layerText, next=layers[pos].params.layerText;
+            item.fit.restored=JSON.stringify(next)!==JSON.stringify(original);
+            if(item.fit.restored) layers[pos]={...layers[pos],params:item.profileParams,raster:null};
+            const box=P.boxOf(layers[pos],doc);
+            const [cx,cy]=item.region.anchor || center(item.body.bounds);
+            if(Math.abs(box.xMid-cx)>.01 || Math.abs(box.yMid-cy)>.01)
+              layers[pos]=P.centredOn(layers[pos],doc,cx,cy);
+            continue;
+          }
           const orphan=P.layoutLayer(layers[pos],doc).lines.some(line=>/^\p{P}+$/u.test(line.runs.map(run=>run.text).join("").trim()));
           if (item.profileParams && (fitted>item.originalSize || (orphan && fitted===item.originalSize))) {
             // Keep Studio's original profile layout when a sparse page would
@@ -378,7 +419,8 @@
         pages.push(work.map(i=>verify(doc,i)));
       }
       const {texts,resized,smaller,tight,read,unread,fonts:faces}=result;
-      return {pages,harmonization:{texts,resized,smaller,tight,read,unread,fonts:faces}};
+      times.center+=performance.now()-final;
+      return {pages,times,harmonization:{texts,resized,smaller,tight,read,unread,fonts:faces}};
     },
     async select(index){
       current=documents[index];
@@ -396,7 +438,9 @@
       const actual=texts.map(l=>l.params.layerText);
       for(const item of expected) {
         const index=actual.findIndex(t=>norm(t.textKey)===norm(item.entry.text)
-          && t.textStyleRange[0].textStyle.fontPostScriptName===item.font);
+          && t.textStyleRange[0].textStyle.fontPostScriptName===item.font
+          && Math.abs(t.textStyleRange[0].textStyle.size-item.finalSize)<.05
+          && t.textKey.replace(/\r\n?/g,"\n").trim()===item.finalText.replace(/\r\n?/g,"\n").trim());
         ensure(index>=0,"PSD text or font changed");
         actual.splice(index,1);
       }

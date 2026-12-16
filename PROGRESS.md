@@ -101,3 +101,13 @@ After switching to CDP local file inputs, typed-array encoding, larger uncompres
 frames and bounded native mask work, the same invocation took 23.001 s without
 the profiler. PNG, PSD and native layer record hashes matched exactly. This is
 a single-page diagnostic. Full chapter timing and typography validation follow.
+
+## Phase 2 • native layout pilot
+
+Connected the live TextShapeR preview module and TypeRHarmonize geometry to
+Smart Paste. The chapter 172 reference pilots passed native PSD readback.
+The longer question took four native lines. A short shout grew from 37 to 70.
+The adapter now reconciles implied size with nominal size before measurement,
+bounds candidate trials and verifies final line breaks, glyph clearance and
+reopened PSD size. The complete chapter run and cross-version inspection are
+still in progress. Exports remain private.

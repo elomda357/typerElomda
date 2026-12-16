@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Command-line entry point for the TypeR integration workbench."""
 
-from argparse import ArgumentParser
+from argparse import ArgumentParser, BooleanOptionalAction
 from contextlib import ExitStack
 import hashlib
 import json
@@ -122,7 +122,27 @@ def arguments(argv):
     parser.add_argument(
         "--timeout", type=int, default=30, help="renderer startup timeout in seconds"
     )
+    for option in (
+        "auto-shape",
+        "auto-fit",
+        "style-specific-fit",
+        "prefer-native-default-shape",
+        "qa-crops",
+    ):
+        parser.add_argument("--" + option, action=BooleanOptionalAction, default=True)
+    parser.add_argument(
+        "--shape-candidate-limit", type=int, choices=(1, 2, 3), default=3
+    )
+    parser.add_argument("--normal-max-scale", type=float, default=1.24)
+    parser.add_argument("--shout-max-scale", type=float, default=1.90)
+    parser.add_argument("--min-scale", type=float, default=0.70)
     opts = parser.parse_args(argv)
+    if not (
+        0.25 <= opts.min_scale <= 1
+        and 1 <= opts.normal_max_scale <= 3
+        and 1 <= opts.shout_max_scale <= 3
+    ):
+        parser.error("minimum scale must be 0.25–1 and maximum scales 1–3")
     if not 0 < opts.frame_width < 1:
         parser.error("frame width must lie between 0 and 1")
     if opts.temizle and (not opts.typer or opts.detect_only):
@@ -235,9 +255,10 @@ def process(args, pages, cfg, info, font_dir):
     args.output.mkdir(exist_ok=True, parents=True)
     job = Path(tempfile.mkdtemp(prefix="job-", dir=args.output))
     print(f"Job {job}", flush=True)
-    start = monotonic()
+    start = args.started
     summary = {
         "status": "running",
+        "stages": {"inputs": monotonic() - start},
         "mode": "detection" if args.detect_only else "editing",
         "assets": info,
         "pages": [],
@@ -309,6 +330,9 @@ def process(args, pages, cfg, info, font_dir):
                     f"Page {number}/{len(paths)} · {count} regions · {proposed}/{len(entries)} provisional matches"
                 )
                 save_json(job / "qa.json", summary)
+            summary["stages"]["detection_matching_overlays"] = (
+                monotonic() - start - summary["stages"]["inputs"]
+            )
             if not args.detect_only and args.typer:
                 return run_native(args, paths, pages, job, summary, log, font_dir)
         if not args.detect_only:
@@ -334,6 +358,7 @@ def process(args, pages, cfg, info, font_dir):
 
 def main(argv=None):
     args = arguments(argv)
+    args.started = monotonic()
     try:
         with ExitStack() as stack:
             info, font_dir = inspect_assets(args, stack)

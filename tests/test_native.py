@@ -113,11 +113,30 @@ class NativeTests(unittest.TestCase):
             with ZipFile(job / "chapter.zip") as z:
                 self.assertEqual(len(z.namelist()), 4)
                 self.assertIsNone(z.testzip())
+            self.assertGreater(qa["stages"]["psd_check"], 0)
+            self.assertGreater(qa["renderer_ms"][0]["generation"], 0)
+            self.assertGreater(qa["renderer_ms"][0]["evaluation"], 0)
+            fits = []
             methods = set()
             for path in job.glob("page-*/native.json"):
                 for item in json.loads(path.read_text()):
                     self.assertEqual(item["font"], "WildjessNormal")
+                    if fit := item.get("fit"):
+                        fits.append(fit)
+                        self.assertGreaterEqual(fit["finalSlack"], 0)
+                        self.assertLessEqual(fit["generated"], 3)
+                        self.assertAlmostEqual(
+                            item["size"], fit["targetSize"], places=2
+                        )
+                        selected = next(
+                            c for c in fit["candidates"] if c["rank"] == fit["rank"]
+                        )
+                        self.assertTrue(selected["safe"])
+                        self.assertEqual(
+                            selected["lines"], [s.strip() for s in item["lines"]]
+                        )
                     methods.update(m["mode"] for m in item["masks"])
+            self.assertTrue(any(f["rank"] > 0 for f in fits))
             self.assertEqual(
                 methods, {"fillPlain", "fillPlain-gradient", "TypeRInpaint.inpaint"}
             )
