@@ -111,3 +111,16 @@ The adapter now reconciles implied size with nominal size before measurement,
 bounds candidate trials and verifies final line breaks, glyph clearance and
 reopened PSD size. The complete chapter run and cross-version inspection are
 still in progress. Exports remain private.
+
+## Phase 2 • first full retest
+
+From a fresh raw ZIP and DOCX, the first run took 215.399 seconds externally
+and 215.043 seconds in the controller. The earlier proof took 448.803 seconds.
+The original archive was extracted again and the six staged fonts and style
+selection matched the earlier staging exactly. The four asset hashes match
+the private release inputs. All 12 editable PSDs reopened, 128 placements
+were verified, and no changes occurred outside proposed contours. Two artwork
+entries remained in Korean. The initial 30 tests passed with native tests
+enabled. Inspection of all 128 entries led to a further sparse-dialogue probe
+and a penalty for unnecessary stacks of single words. A new complete run is
+required for those changes. See docs/phase2.md for controls and evidence.

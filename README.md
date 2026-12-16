@@ -2,6 +2,12 @@
 
 This CLI drives the original TypeR Studio desktop application under Xvfb. It matches English entries to Korean text regions, cleans only matched areas and exports full-resolution PNGs, an ordered ZIP and layered PSDs. **Real-chapter proof available privately.** The first 12-page trial placed 128 of 130 entries. Two effects over artwork require review. See [QA](docs/QA.md) and [development checkpoints](PROGRESS.md).
 
+## Phase 2 defaults
+
+Native TextShapeR candidate selection and adaptive native fitting are enabled for
+bubbles and rectangles. See [controls, execution evidence and comparison tools](docs/phase2.md).
+Use the same chapter command below. No additional runtime dependency is required.
+
 ## Install on Debian 13 amd64
 
 Use an ordinary user with Python 3.11 or newer. Run these commands from the project root. The system installation option uses sudo for Debian dependencies.
@@ -39,7 +45,7 @@ scripts/launch.sh --typer "$TYPER" --input "$CHAPTER_ZIP" \
 - `--light-on-dark` explicitly changes dark-balloon text to white. It retains the profile face, size and scales. `--outlined-notes` tries a single isolated ST note between known balloons. Ambiguous detections require review.
 - `--proof` permits partial exports when the matching rules can isolate the unresolved entries. For a single missing region on a page with connected pairs, only assignments shared by all compatible alignments are used. Unsupported display lettering stays untouched. The process returns 3 with proof.zip if any entries remain. Add `--preserve-textures` to exclude textured inpainting candidates. A page with zero proposals blocks the batch.
 - `--isolate-pages` starts a fresh renderer per page to limit memory. Native harmonization is per page in this mode. Without this flag the renderer holds all documents for joint harmonization. `--page 3` selects a single source page with its matching script section.
-- The local JSON records the original and harmonized size, selected layer size, face, lines, bounds and mask method. The bridge keeps the profile layout if Studio suggests enlargement. JPEG and WebP comparisons use a native PNG decode before any edit. Pixel equality outside proposed regions is a useful check, though it cannot certify details inside them.
+- The local JSON records the original and harmonized size, selected layer size, face, lines, bounds and mask method. The profile is the baseline for shaping and fitting. The bridge preserves a validated fit across the native harmonization pass. JPEG and WebP comparisons use a native PNG decode before any edit. Pixel equality outside proposed regions is a useful check, though it cannot certify details inside them.
 
 ## Run a generated chapter
 

@@ -120,6 +120,7 @@ def render_batch(args, work, offset, summary, log, font_dir, styles):
             specific=args.style_specific_fit,
             minScale=args.min_scale,
             normalScale=args.normal_max_scale,
+            sparseScale=args.sparse_max_scale,
             shoutScale=args.shout_max_scale,
         )
         app.invoke("configure", summary["settings"])

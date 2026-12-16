@@ -87,6 +87,19 @@
         if(test.safe){chosen=test;lo=mid+1;} else hi=mid-1;
       }
     }
+    // A short reply can still leave several ems of clearance on every
+    // side at the dialogue ceiling. Spend some of that space without
+    // letting it attain shout proportions. Keep connected bodies in sync.
+    if(options.fit && policy.sparse && chosen.safe && chosen.slack>1.9*chosen.size
+        && chosen.layout.lines.length<=3 && /[\p{L}\p{N}]/u.test(item.entry.text)){
+      const limit=Math.min(options.sparseScale, options.shoutScale,
+        policy.max+Math.min(.46,(chosen.slack/chosen.size-1.9)*.31));
+      const size=Math.floor(original*limit);
+      if(size>chosen.size){
+        const test=at(size);
+        if(test.safe && test.slack>=original*.6) chosen=test;
+      }
+    }
     const {layout,widths,safe,size,slack}=chosen;
     const printed=lines(layout), widest=Math.max(...widths);
     const ratio=Math.min(...widths)/widest;
@@ -94,7 +107,8 @@
     const stranded=printed.length>1 && printed.some((line,i)=>i>0 && widths[i]<widest*.46 && !/\s/u.test(line));
     const edge=widths.length>=3 ? Math.max(0,(widths[0]+widths.at(-1))/2/widest-.85) : 0;
     const aspect=layout.box.height/layout.box.width;
-    const penalty=(punctuation?4:0)+(stranded?.35:0)+Math.max(0,.46-ratio)+edge+
+    const stack=printed.length>=3 && printed.every(line=>!/[\s]/u.test(line));
+    const penalty=(stack?.65:0)+(punctuation?4:0)+(stranded?.35:0)+Math.max(0,.46-ratio)+edge+
       Math.max(0,aspect-1.07)*.8+Math.max(0,.45-aspect)*.45;
     const score=Math.log(size/original)-penalty-.035*variant.rank;
     return {layer:chosen.layer,ok:safe && !punctuation,score,
@@ -108,7 +122,7 @@
     const room=space(item,x,y);
     const [l,t,r,b]=item.body.bounds;
     const shout=options.specific && item.emphasis;
-    const policy={max:shout?options.shoutScale:options.normalScale,
+    const policy={sparse:options.specific && !shout && !item.region.group,max:shout?options.shoutScale:options.normalScale,
       pad:Math.max(4,Math.min(r-l,b-t)*(shout?.095:.105))};
     item.room=room;
     const text=item.entry.text;

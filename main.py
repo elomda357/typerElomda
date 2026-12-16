@@ -133,12 +133,14 @@ def arguments(argv):
     parser.add_argument(
         "--shape-candidate-limit", type=int, choices=(1, 2, 3), default=3
     )
+    parser.add_argument("--sparse-max-scale", type=float, default=1.66)
     parser.add_argument("--normal-max-scale", type=float, default=1.24)
     parser.add_argument("--shout-max-scale", type=float, default=1.90)
     parser.add_argument("--min-scale", type=float, default=0.70)
     opts = parser.parse_args(argv)
     if not (
         0.25 <= opts.min_scale <= 1
+        and 1 <= opts.sparse_max_scale <= 3
         and 1 <= opts.normal_max_scale <= 3
         and 1 <= opts.shout_max_scale <= 3
     ):

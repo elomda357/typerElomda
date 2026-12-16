@@ -30,3 +30,24 @@ class FittingSettingsTests(unittest.TestCase):
                 self.assertRaises(SystemExit),
             ):
                 arguments(["--doctor", key, value])
+
+
+class DeliveryTests(unittest.TestCase):
+    def test_group_order_bytes_and_no_overwrite(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from zipfile import ZipFile
+        from scripts.page_zips import group
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "chapter.zip"
+            with ZipFile(path, "x") as z:
+                for i in range(1, 6):
+                    z.writestr(f"{i:04}.psd", bytes([i]))
+            found = []
+            for part in group(path, 2):
+                with ZipFile(part) as z:
+                    found.extend(z.read(k) for k in z.namelist())
+            self.assertEqual(found, [bytes([i]) for i in range(1, 6)])
+            with self.assertRaises(FileExistsError):
+                list(group(path, 2))
