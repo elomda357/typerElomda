@@ -138,7 +138,14 @@ class Electron:
                     or url.port != port
                 ):
                     raise BridgeError("rejected non-local renderer endpoint")
-                self.ws = connect(endpoint, proxy=None, open_timeout=3, close_timeout=1)
+                self.ws = connect(
+                    endpoint,
+                    proxy=None,
+                    open_timeout=3,
+                    close_timeout=1,
+                    compression=None,
+                    max_size=8 * 1024**2,
+                )
                 while time.monotonic() < deadline:
                     report = self.probe()
                     if report["state"] == "complete" and (
@@ -165,20 +172,14 @@ class Electron:
             raise BridgeError("renderer probe failed")
         return result
 
-    def evaluate(self, expression):
+    def command(self, method, params):
         self.seq += 1
         self.ws.send(
             json.dumps(
                 {
                     "id": self.seq,
-                    "method": "Runtime.evaluate",
-                    "params": {
-                        "expression": expression,
-                        "awaitPromise": True,
-                        "userGesture": True,
-                        "returnByValue": True,
-                        "throwOnSideEffect": False,
-                    },
+                    "method": method,
+                    "params": params,
                 }
             )
         )
@@ -197,7 +198,20 @@ class Electron:
                     ),
                 )
                 raise BridgeError(message.splitlines()[0][:320])
-            return payload.get("result", {}).get("value")
+            return payload
+
+    def evaluate(self, expression):
+        payload = self.command(
+            "Runtime.evaluate",
+            {
+                "expression": expression,
+                "awaitPromise": True,
+                "userGesture": True,
+                "returnByValue": True,
+                "throwOnSideEffect": False,
+            },
+        )
+        return payload.get("result", {}).get("value")
 
     def invoke(self, method, *args):
         return self.evaluate(
@@ -209,21 +223,31 @@ class Electron:
         )
 
     def upload(self, path, method, name):
-        self.invoke("resetInput")
-        with path.open("rb") as stream:
-            while chunk := stream.read(384 * 1024):
-                self.invoke("append", base64.b64encode(chunk).decode("ascii"))
-        return self.invoke(method, name)
+        # Chromium opens the actual staged file (including the saved PSD).
+        # Never let the page supply a path. Only this process selects inputs.
+        path = path.resolve(strict=True)
+        if not path.is_file():
+            raise BridgeError("expected local file")
+        element = self.command(
+            "Runtime.evaluate", {"expression": "window.typerJob.fileInput()"}
+        )["result"]["objectId"]
+        try:
+            self.command(
+                "DOM.setFileInputFiles", {"objectId": element, "files": [str(path)]}
+            )
+            return self.invoke(method, name, path.stat().st_size)
+        finally:
+            self.command("Runtime.releaseObject", {"objectId": element})
 
     def download(self, path, kind):
         length = self.invoke("prepare", kind)
         if not isinstance(length, int) or length <= 0:
             raise BridgeError(f"empty {kind} export")
         with path.open("xb") as stream:
-            for start in range(0, length, 384 * 1024):
+            for start in range(0, length, 3 * 1024**2):
                 stream.write(
                     base64.b64decode(
-                        self.invoke("chunk", start, 384 * 1024), validate=True
+                        self.invoke("chunk", start, 3 * 1024**2), validate=True
                     )
                 )
         if path.stat().st_size != length:

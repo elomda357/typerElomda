@@ -6,8 +6,13 @@
   const ensure = (value, why) => { if (!value) throw new Error(why); };
   const documents = [], records = new Map();
   const styles = new Map();
-  let parts = [], transfer, current, detection;
-  const file = name => new File(parts.splice(0), name);
+  let input, transfer, current, detection;
+  function file(name, bytes) {
+    const f=input.files[0];
+    ensure(f && f.size===bytes, "Incomplete local file");
+    input=null;
+    return new File([f],name);
+  }
   const getLayer = (doc, id) => doc.state.layers.find(l => l.id === id);
   const center = ([l,t,r,b]) => [(l+r)/2,(t+b)/2];
   const norm = str => str.replace(/\s+/gu, " ").trim();
@@ -100,22 +105,32 @@
           used.add(a);
         }
       }
-      const mask = new Uint8Array(w*h);
+      // Native classification samples a surrounding band. Include the link
+      // radius plus a halo for dilation and colour sampling on every side.
+      const link=Math.max(4,Math.round((b-t)*.15));
+      const spans=selected.length ? selected.map(areaBox) : item.region.spans?.length ? item.region.spans : [[l,t,r,b]];
+      const halo=link+24;
+      const ox=Math.max(0,Math.min(...spans.map(s=>s[0]))-halo);
+      const oy=Math.max(0,Math.min(...spans.map(s=>s[1]))-halo);
+      const width=Math.min(w,Math.max(...spans.map(s=>s[2]))+halo)-ox;
+      const height=Math.min(h,Math.max(...spans.map(s=>s[3]))+halo)-oy;
+      const mask = new Uint8Array(width*height);
       if (selected.length) {
         for (const a of selected) {
           for (let row=0;row<a.height;row++) {
             const start=row*a.width;
-            mask.set(a.data.subarray(start,start+a.width),(a.top+row)*w+a.left);
+            mask.set(a.data.subarray(start,start+a.width),(a.top+row-oy)*width+a.left-ox);
           }
         }
       } else {
         // Detection assistance only. TypeR classifies and paints the area.
-        for (const [left,top,right,bottom] of item.region.spans || [[l,t,r,b]]) {
-          for (let row=top;row<bottom;row++) mask.fill(1,row*w+left,row*w+right);
+        for (const [left,top,right,bottom] of spans) {
+          for (let row=top;row<bottom;row++) mask.fill(1,(row-oy)*width+left-ox,(row-oy)*width+right-ox);
         }
       }
-      const grown = M.dilate(mask,w,h,Math.max(2,Math.min(5,Math.round(Math.min(r-l,b-t)*0.10))));
-      const pieces = M.areasOf(grown,pixels,w,h,Math.max(4,Math.round((b-t)*.15)));
+      const grown = M.dilate(mask,width,height,Math.max(2,Math.min(5,Math.round(Math.min(r-l,b-t)*0.10))));
+      const pieces = M.areasOf(grown,rows(pixels,w,ox,oy,width,height),width,height,link);
+      for (const a of pieces) { a.left+=ox; a.top+=oy; }
       ensure(pieces.length,"Native text mask is empty");
       for (const a of pieces) {
         const [x1,y1,x2,y2] = areaBox(a);
@@ -291,8 +306,11 @@
   }
 
   window.typerJob={
-    resetInput(){parts=[];},
-    append(data){parts.push(Uint8Array.from(atob(data),c=>c.charCodeAt(0)));},
+    fileInput(){
+      input=document.createElement("input");
+      input.type="file";
+      return input;
+    },
     async profile(mapping){
       const loaded=[];
       for (const [prefix,style] of Object.entries(mapping)) {
@@ -307,8 +325,8 @@
       }
       return loaded;
     },
-    async open(name){
-      const f=file(name);
+    async open(name,bytes){
+      const f=file(name,bytes);
       await O.openBlob(f,name);
       current=P.app.doc;
       ensure(current && current.name===name && !documents.includes(current),"Could not open page");
@@ -367,9 +385,9 @@
       await A.switchDoc(current);
       ensure(current===P.app.doc,"Wrong export page");
     },
-    async readback(name){
+    async readback(name,bytes){
       const expected=records.get(current);
-      const f=file(name);
+      const f=file(name,bytes);
       await O.openBlob(f,name);
       const doc=P.app.doc;
       ensure(doc!==current && doc.name===name,"Could not reopen native PSD");
@@ -405,9 +423,7 @@
     },
     async chunk(start,length){
       const bytes=new Uint8Array(await transfer.slice(start,start+length).arrayBuffer());
-      let output="";
-      for(let i=0;i<bytes.length;i+=8192)output+=String.fromCharCode(...bytes.subarray(i,i+8192));
-      return btoa(output);
+      return bytes.toBase64();
     }
   };
   return true;

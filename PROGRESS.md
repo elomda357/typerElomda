@@ -92,3 +92,12 @@ All 12 real pages have private native PNG and PSD proofs. New code finds connect
 Page-isolated proof exports completed on all twelve pages. Native mask growth, plain fill or inpainting, Smart Paste, native glyph layout and centering, per-page harmonization, PNG and PSD export and PSD reopen all ran in Studio. Six exact faces were verified. The final dark donor mask removed the white fragments in the earlier candidate. Page 9 has a clean isolated note. A wider native frame fixed a stranded question mark on page 12. Page 8 entry 5 and page 10 entry 10 remain on the artwork and must be reviewed. The earlier sample with eleven lines is separate and still unavailable.
 
 The private deliverables include twelve PNGs, twelve PSDs, 128 paired inspection crops, overlays, logs, JSON reports and a comparison PDF. SHA-256 and ZIP integrity checks passed. Per-page runtimes of the selected proofs total 601.084 seconds, including jobs run concurrently. A new combined detection pass reproduced the same 128 proposals. The isolated end-to-end rerun is in progress. The last regression run passed 26 tests in 16.091 seconds before the batch refactor.
+
+## Phase 2 • transport and masking
+
+Profiled the original pipeline on a 15-entry real page under Xvfb. The profiled
+run took 39.879 s, with 20.801 s cumulative in bridge upload/download calls.
+After switching to CDP local file inputs, typed-array encoding, larger uncompressed
+frames and bounded native mask work, the same invocation took 23.001 s without
+the profiler. PNG, PSD and native layer record hashes matched exactly. This is
+a single-page diagnostic. Full chapter timing and typography validation follow.
