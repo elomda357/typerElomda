@@ -227,3 +227,31 @@ class NativeTests(unittest.TestCase):
                         (job / f"page-{n:04}" / "matching.json").read_text()
                     )
                     self.assertEqual(match["unassigned"], [5])
+
+    def test_native_fx_roundtrip(self):
+        # Isolate serialization from detection. Inputs come from the separate
+        # known-width, known-glow appearance fixtures, not from chapter art.
+        from tests.test_appearance import art
+        from src.appearance import estimate
+        from unittest.mock import patch
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            page().save(root / "raw.png")
+            (root / "script.txt").write_text(
+                "B: Hello.\nB: Welcome.\nB: A new day!\n//: Let us go."
+            )
+            looks = [
+                estimate(*art(2)),
+                estimate(*art("glow")),
+                estimate(*art(3)),
+                estimate(*art(0)),
+            ]
+            with patch("src.native.estimate", side_effect=looks):
+                job, qa = self.run_job(
+                    root, "--input", str(root / "raw.png"), "--studio-defaults"
+                )
+            rows = json.loads((job / "page-0001/native.json").read_text())
+            self.assertEqual(rows[0]["stroke"]["size"], 2)
+            self.assertTrue(rows[1]["effects"]["outerGlow"]["enabled"])
+            self.assertEqual(rows[2]["stroke"]["size"], 3)

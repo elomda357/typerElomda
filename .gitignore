@@ -23,3 +23,10 @@ reports/
 *.traineddata
 *.7z
 *.docx
+# Operator credentials and personal deployment settings
+client_secret*.json
+credentials.json
+token.json
+drive-token.json
+faces.json
+bot.env
