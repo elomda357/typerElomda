@@ -133,6 +133,7 @@
       const bounds=native.bounds;
       profile=Boolean(bounds && !item.region.group &&
         [bounds.left-l,bounds.top-t,bounds.right-r,bounds.bottom-b].every(n=>Math.abs(n)<8));
+      item.selectionShape=profile?native:null;
       const source=lines(layout);
       const units=Math.max(...source.map(s=>engine.visibleWidth(s)));
       const calibration=units>0?{unitPx:layout.box.width/units,
@@ -165,6 +166,58 @@
     return best.layer;
   }
 
+  // Only the final, committed face and size calibrate the new recommendation.
+  // Never rank suggestions by font size here. A smaller retry asks Studio again.
+  function finish(doc,item,layer) {
+    if(!options.post || !options.shape || !options.prefer || !item.fit) return layer;
+    const [l,t,r,b]=item.body.bounds;
+    const {cx,cy}=item.room;
+    const start=style(layer).size;
+    const lower=options.fit?Math.min(start,Math.ceil(item.originalSize*options.minScale)):start;
+    const history=[];
+    const old=item.fit;
+    let size=start;
+    for(let pass=0;pass<32 && size>=lower;pass++,size--){
+      const scaled=size===start ? layer : P.harmonized(layer,doc,{
+        ratio:size/(style(layer).impliedFontSize||start),x:cx,y:cy});
+      const layout=P.layoutLayer(scaled,doc);
+      const printed=lines(layout);
+      const units=Math.max(...printed.map(s=>engine.visibleWidth(s)));
+      const text=item.entry.text;
+      const calibration=units>0 ? {unitPx:layout.box.width/units,
+        linePx:layout.box.height/(printed.length-1+(/[gjpqyç()]/u.test(text)?.8:.62))}:null;
+      const variants=engine.generateTextShapeRVariants(text,{
+        profile:"balanced",limit:options.limit,allowHyphenation:false,
+        width:r-l,height:b-t,shapeProfile:item.selectionShape,calibration
+      });
+      const v=variants[0];
+      const attempt={size,generated:variants.length,first:v?.text};
+      history.push(attempt);
+      if(!v?.text || norm(v.text)!==norm(text)) {attempt.rejected="wording or empty";break;}
+      const params=structuredClone(scaled.params), lt=params.layerText;
+      lt.textKey=v.text.replace(/\r?\n/g,"\r");
+      for(const runs of [lt.textStyleRange,lt.paragraphStyleRange]) runs[0].to=lt.textKey.length;
+      lt.textShape=[{textType:"point",orientation:"horizontal"}];
+      const candidate=P.centredOn({...layer,params,raster:null},doc,cx,cy);
+      const result=P.layoutLayer(candidate,doc), output=lines(result);
+      const m=metrics(result,item.room,old.padding);
+      if(!m.safe || norm(output.join(" "))!==norm(text) ||
+         output.some(line=>/^\p{P}+$/u.test(line)) && output.length>1) {
+        attempt.rejected="clearance or text";
+        continue;
+      }
+      const report={rank:1,nativeScore:v.score,lines:output,size:style(candidate).size,
+        safe:true,slack:round(m.slack),widths:m.widths.map(round),iterations:history.length};
+      item.fit={...old,preFit:old,rank:1,postFit:true,attempts:history,
+        generated:variants.length,candidates:[report],targetSize:report.size};
+      return candidate;
+    }
+    old.postFit=false;
+    old.attempts=history;
+    old.review="No safe first recommendation within size limits. Earlier native layout retained.";
+    return layer;
+  }
+
   function validate(item,layout) {
     if(!item.fit) return;
     const m=metrics(layout,item.room,item.fit.padding-.02);
@@ -173,6 +226,6 @@
     item.fit.finalSlack=round(m.slack);
   }
 
-  window.typerShapes={configure,choose,validate};
+  window.typerShapes={configure,choose,finish,validate};
   return true;
 })()

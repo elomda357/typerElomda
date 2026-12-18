@@ -123,6 +123,11 @@ class NativeTests(unittest.TestCase):
                     self.assertEqual(item["font"], "WildjessNormal")
                     if fit := item.get("fit"):
                         fits.append(fit)
+                        self.assertIn(item["center"]["mode"], {"opened", "placement"})
+                        self.assertIn("postFit", fit)
+                        if fit["postFit"]:
+                            self.assertEqual(fit["rank"], 1)
+                            self.assertTrue(fit["attempts"])
                         self.assertGreaterEqual(fit["finalSlack"], 0)
                         self.assertLessEqual(fit["generated"], 3)
                         self.assertAlmostEqual(

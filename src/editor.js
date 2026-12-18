@@ -266,7 +266,12 @@
     lt.textClickPoint={horizontal:0,vertical:0};
     lt.textShape=[{textType:"box",orientation:"horizontal",box:{
       width:(r-l)*frameWidth,height:1,autoHeight:true,verticalAlign:"center"}}];
-    const stroke=profile?.stroke?.enabled ? structuredClone(profile.stroke) : null;
+    if(item.appearance?.fill){
+      const {r:red,g:green,b:blue}=item.appearance.fill;
+      ts.color={red,green,blue};
+    }
+    const stroke=item.appearance?.stroke ?
+      {...item.appearance.stroke,enabled:true,position:"outer",opacity:100} : profile?.stroke?.enabled ? structuredClone(profile.stroke) : null;
     let original=P.newTextLayer(doc,params,stroke,entry.text);
     // Ask the Studio compositor for another layout if it stranded punctuation.
     // Neither candidate inserts breaks nor edits the source string.
@@ -296,12 +301,55 @@
     O.deselect();
   }
 
+  function withEffects(layer,item) {
+    const look=item.appearance;
+    if(!look?.gradient && !look?.glow) return layer;
+    const effects={...layer.effects};
+    if(look.gradient) {
+      const {top,bottom}=look.gradient;
+      effects.gradientOverlay={...P.fxDefault("gradientOverlay"),angle:90,
+        stops:[{at:0,...bottom,a:1},{at:1,...top,a:1}]};
+    }
+    if(look.glow) effects.outerGlow={...P.fxDefault("outerGlow"),...look.glow};
+    return {...layer,effects,raster:null};
+  }
+
+  function centerLast(doc,item) {
+    const O=P.ops, id=item.id;
+    const [left,top,right,bottom]=item.body.bounds;
+    const [xMid,yMid]=item.region.anchor || center(item.body.bounds);
+    const rect={left,top,right,bottom,xMid,yMid};
+    const anchored=item.region.group || item.region.textured ||
+      item.region.category!=="bubble";
+    O.deselect();
+    O.selectLayer(id);
+    ensure(doc.state.activeIds.length===1 && doc.state.activeIds[0]===id,"Cannot select text for Center");
+    const before=P.boxOf(getLayer(doc,id),doc);
+    const align=explicit=>H.alignTextLayerToSelection(explicit?{placements:[{id,rect}]}:{});
+    let why=align(anchored);
+    const box=P.boxOf(getLayer(doc,id),doc);
+    const dx=box.xMid-xMid,dy=box.yMid-yMid;
+    if(!anchored && !why){
+      if(Math.abs(dx)>.12*(right-left) || Math.abs(dy)>.12*(bottom-top) ||
+        box.left<=left || box.top<=top || box.right>=right || box.bottom>=bottom) why="outside body";
+      if(!why && item.fit) {
+        try {typerShapes.validate(item,P.layoutLayer(getLayer(doc,id),doc));}
+        catch {why="clearance";}
+      }
+    }
+    if(why) ensure(!align(true),"Studio Center failed");
+    const final=P.boxOf(getLayer(doc,id),doc);
+    item.center={mode:anchored||why?"placement":"opened",retry:why||null,
+      dx:final.xMid-before.xMid,dy:final.yMid-before.yMid};
+    if(!anchored && !why) item.optical=[final.xMid,final.yMid];
+  }
+
   function verify(doc,item) {
     const layer=getLayer(doc,item.id), text=layer.params.layerText;
     const layout=P.layoutLayer(layer,doc), box=P.boxOf(layer,doc);
     const style=text.textStyleRange[0].textStyle;
     const [l,t,r,b]=item.body.bounds;
-    const [cx,cy]=item.region.anchor || center(item.body.bounds);
+    const [cx,cy]=item.optical || item.region.anchor || center(item.body.bounds);
     ensure(!layout.overflow && box.left>l && box.top>t && box.right<r && box.bottom<b,
            "Text exceeds native body for entry "+item.entry.index+" "+JSON.stringify([box,l,t,r,b,style.size,layout.overflow]));
     ensure(norm(text.textKey)===norm(item.entry.text),"Native reflow changed the wording");
@@ -310,7 +358,8 @@
     typerShapes.validate(item,layout);
     item.finalText=text.textKey;
     item.finalSize=style.size;
-    return {fit:item.fit,entry:item.entry.index,layer:item.id,body:item.body,maskSource:item.source,
+    item.finalBox=box;
+    return {appearance:item.appearance,stroke:layer.stroke,effects:layer.effects,center:item.center,fit:item.fit,entry:item.entry.index,layer:item.id,body:item.body,maskSource:item.source,
       masks:item.pieces.map(a=>({box:areaBox(a),mode:a.plain?(a.pixels?"fillPlain-gradient":"fillPlain"):"TypeRInpaint.inpaint"})),
       color:style.color,font:item.font,initialSize:item.originalSize,harmonizedSize:item.suggestedSize,size:style.size,box,
       prefix:item.entry.prefix,horizontalScale:style.horizontalScale,verticalScale:style.verticalScale,
@@ -401,6 +450,7 @@
             const original=item.profileParams.layerText, next=layers[pos].params.layerText;
             item.fit.restored=JSON.stringify(next)!==JSON.stringify(original);
             if(item.fit.restored) layers[pos]={...layers[pos],params:item.profileParams,raster:null};
+            layers[pos]=typerShapes.finish(doc,item,layers[pos]);
             const box=P.boxOf(layers[pos],doc);
             const [cx,cy]=item.region.anchor || center(item.body.bounds);
             if(Math.abs(box.xMid-cx)>.01 || Math.abs(box.yMid-cy)>.01)
@@ -415,7 +465,9 @@
           }
           layers[pos]=P.centredOn(layers[pos],doc,...(item.region.anchor || center(item.body.bounds)));
         }
-        O.setLayers(layers,"Center individual bubble bodies");
+        const items=new Map(work.map(i=>[i.id,i]));
+        O.setLayers(layers.map(l=>items.has(l.id)?withEffects(l,items.get(l.id)):l),"Apply native text styles");
+        if(settings.center) for(const item of work) centerLast(doc,item);
         pages.push(work.map(i=>verify(doc,i)));
       }
       const {texts,resized,smaller,tight,read,unread,fonts:faces}=result;
@@ -436,16 +488,28 @@
       const texts=doc.state.layers.filter(l=>l.kind==="text");
       ensure(texts.length===expected.length,"PSD text layer count changed");
       const actual=texts.map(l=>l.params.layerText);
+      const boxes=texts.map(l=>P.boxOf(l,doc));
       for(const item of expected) {
-        const index=actual.findIndex(t=>norm(t.textKey)===norm(item.entry.text)
+        const index=actual.findIndex((t,i)=>Math.abs(boxes[i].xMid-item.finalBox.xMid)<1.5
+          && Math.abs(boxes[i].yMid-item.finalBox.yMid)<1.5 && norm(t.textKey)===norm(item.entry.text)
           && t.textStyleRange[0].textStyle.fontPostScriptName===item.font
           && Math.abs(t.textStyleRange[0].textStyle.size-item.finalSize)<.05
           && t.textKey.replace(/\r\n?/g,"\n").trim()===item.finalText.replace(/\r\n?/g,"\n").trim());
         ensure(index>=0,"PSD text or font changed");
+        const reopened=texts[index];
+        if(item.appearance?.gradient) {
+          const fx=reopened.effects?.gradientOverlay, expected=getLayer(current,item.id).effects.gradientOverlay;
+          ensure(fx?.stops?.length===2 && fx.stops.every((stop,i)=>["r","g","b"].every(
+            k=>Math.abs(stop[k]-expected.stops[i][k])<=1)), "PSD lost gradient stops");
+        }
+        if(item.appearance?.glow) ensure(reopened.effects?.outerGlow?.enabled,"PSD lost outer glow");
+        if(item.appearance?.stroke) ensure(Math.abs(reopened.stroke?.size-item.appearance.stroke.size)<.1,"PSD lost stroke");
+        texts.splice(index,1);
         actual.splice(index,1);
+        boxes.splice(index,1);
       }
       await A.switchDoc(current);
-      return texts.length;
+      return expected.length;
     },
     async prepare(kind){
       transfer=null;

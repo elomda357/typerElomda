@@ -127,6 +127,9 @@ def arguments(argv):
         "auto-fit",
         "style-specific-fit",
         "prefer-native-default-shape",
+        "source-effects",
+        "post-fit-shape",
+        "final-center",
         "qa-crops",
     ):
         parser.add_argument("--" + option, action=BooleanOptionalAction, default=True)

@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import struct
 from time import monotonic
+from .assets import open_page
+from .appearance import estimate
 from .bridge import Electron, BridgeError
 from .profile import resolve_styles
 from .report import save_json
@@ -50,6 +52,10 @@ def run_native(args, paths, pages, job, summary, log, font_dir):
             }
             for p in matching["proposals"]
         ]
+        if args.source_effects:
+            with open_page(path) as raw:
+                for task in tasks:
+                    task["appearance"] = estimate(raw, task["region"])
         work.append((path, folder, matching, tasks))
     if args.studio_defaults and (args.profile or args.fonts):
         raise ValueError("choose a TypeR profile with fonts or --studio-defaults")
@@ -114,6 +120,9 @@ def render_batch(args, work, offset, summary, log, font_dir, styles):
         app.evaluate(Path(__file__).with_name("editor.js").read_text())
         summary["settings"] = dict(
             shape=args.auto_shape,
+            post=args.post_fit_shape,
+            center=args.final_center,
+            effects=args.source_effects,
             fit=args.auto_fit,
             limit=args.shape_candidate_limit,
             prefer=args.prefer_native_default_shape,
