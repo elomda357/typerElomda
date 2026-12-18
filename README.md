@@ -2,7 +2,20 @@
 
 This CLI drives the original TypeR Studio desktop application under Xvfb. It matches English entries to Korean text regions, cleans only matched areas and exports full-resolution PNGs, an ordered ZIP and layered PSDs. **Real-chapter proof available privately.** The Phase 2 run processed all 12 pages in 206.397 seconds and placed 128 of 130 entries. Studio reopened all 12 PSDs and verified the 128 editable text layers. Two effects over artwork require review. See [QA](docs/QA.md) and [development checkpoints](PROGRESS.md).
 
-## Phase 2 defaults
+## Phase 3
+
+[Arabic setup guide](docs/تشغيل.md) · [Colab notebook](colab/TypeR.ipynb) · [Compress existing Drive PSDs](colab/CompressPSD.ipynb) · [Development brief](docs/PHASE3-PROMPT.md)
+
+The new run took 176.783 seconds on the same original 12 pages with 128 editable placements and two protected effects. The Studio 0.1.11 host regenerated TextShapeR suggestions at the fitted size on 125 layers. The first recommendation fit on 119 immediately and on six after a reduction. Center runs last. The in-process layer and the reopened PSD must agree in position within 1.5 pixels per axis.
+
+- Use `--no-post-fit-shape` to retain the earlier ranking. The final first-choice pass also requires auto shape and prefer-native-default-shape. It runs after harmonization, using the original wording, selected chamber and current font metrics. A bounded retry lowers the trial size by one unit and regenerates suggestions. A recorded review reason identifies an unsafe first shape.
+- Use `--no-final-center` to disable the additional host alignment command. Independent chambers and non-dialogue use explicit placements. For single bubbles the host can open the balloon to remove the tail. A failed or unsafe movement is retried at the verified body target.
+- Use `--no-source-effects` to keep the original profile policy. Estimation samples pre-cleaning pixels and can transfer a flat fill, a two-stop vertical gradient, a distinct outer stroke or a soft halo. Read appearance and center in each native.json for evidence. Neutral or ambiguous regions use the profile. Flattened scans do not contain original layer settings. Angled and multi-stop gradients, mixed effects and low-contrast halos may require manual review. Studio performs the rendering. The transfer does not create an editable mask from a flattened source.
+- To repeat the Phase 2 order, disable all three switches. Current PSD readback still checks positions.
+- Use `python -m src.workflow --help` from the project environment for a private indexed library, optional job-specific fonts, chapter folders and 7z. Supply a fresh work directory. The archive is optional and is extracted for per-page hash checks. An archive error is recorded in manifest.json. Use `python -m src.delivery JOB NEW_FOLDER` to package an existing verified job. The upload client uses resumable 8 MiB writes to Drive. It requires a separate desktop OAuth grant. The agent's connector is not available to a standalone bot.
+- The Discord client is optional. Install requirements-discord.txt separately. The owner-only /typeset and /status commands work in a single configured guild. Keep the worker on a Linux host where sandboxed Electron works. See [setup](docs/تشغيل.md) for secrets, minimal permissions, safe deployment and the input contract.
+
+## Phase 2 baseline
 
 Native TextShapeR candidate selection and adaptive native fitting are enabled for
 bubbles and rectangles. See [controls, execution evidence and comparison tools](docs/phase2.md).

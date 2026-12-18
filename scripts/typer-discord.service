@@ -1,0 +1,18 @@
+[Unit]
+Description=Private TypeR Discord worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/typerElomda
+EnvironmentFile=%h/typer-bot.env
+ExecStart=%h/typerElomda/.venv/bin/python -m src.discord_bot
+UMask=0077
+Restart=on-failure
+RestartSec=20
+KillMode=control-group
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target
