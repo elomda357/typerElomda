@@ -20,7 +20,7 @@ CATEGORIES = {
     "effect",
     "stress",
 }
-HEADER = re.compile(r"(?:page\s+|={2,}\s*p\s*)(\d+)\s*(?:dn)?\s*:?$", re.I)
+HEADER = re.compile(r"(?:page\s+|={2,}\s*p(?:age)?\s*)(\d+)\s*(?:dn)?\s*:?=*$", re.I)
 
 
 def read_script(path):

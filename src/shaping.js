@@ -122,7 +122,8 @@
     const room=space(item,x,y);
     const [l,t,r,b]=item.body.bounds;
     const shout=options.specific && item.emphasis;
-    const policy={sparse:options.specific && !shout && !item.region.group,max:shout?options.shoutScale:options.normalScale,
+    const note=item.region.bands && item.region.category==="small" && (item.region.text[3]-item.region.text[1]<90 || item.entry.text.length>12);
+    const policy={sparse:!note && options.specific && !shout && !item.region.group,max:note?1:shout?options.shoutScale:options.normalScale,
       pad:Math.max(4,Math.min(r-l,b-t)*(shout?.095:.105))};
     item.room=room;
     const text=item.entry.text;
@@ -224,13 +225,14 @@
     const [l,t,r,b]=item.body.bounds, w=r-l, h=b-t;
     const old=item.fit, text=item.entry.text, room=item.room;
     const measured=style(seed).size;
-    const limit=item.emphasis?options.shoutScale:options.normalScale;
+    const note=item.region.bands && item.region.category==="small" && (item.region.text[3]-item.region.text[1]<90 || item.entry.text.length>12);
+    const limit=note?1:item.emphasis?options.shoutScale:options.normalScale;
     const upper=Math.max(measured,Math.floor(item.originalSize*limit));
     const lower=Math.max(1,Math.ceil(item.originalSize*options.minScale),
       Math.ceil(style(baseline).size*.91));
     const base=P.layoutLayer(baseline,doc);
     const sparse=base.lines.length<=2 && base.box.width/w<.52;
-    const ceiling=sparse ? Math.max(upper,Math.floor(item.originalSize*
+    const ceiling=sparse && !note ? Math.max(upper,Math.floor(item.originalSize*
       Math.min(options.sparseScale,options.shoutScale))) : upper;
     const originalLines=lines(base);
     const score=(layout,size)=>{
@@ -302,7 +304,7 @@
   function finish(doc,item,layer) {
     const result=finishDefault(doc,item,layer);
     if(!options.wideDialogue || !options.fit || !item.fit?.postFit ||
-       item.region.category!=="bubble" || item.region.group || item.region.textured) return result;
+       item.region.group || (!item.region.bands && (item.region.category!=="bubble" || item.region.textured))) return result;
     return wideDialogue(doc,item,layer,result);
   }
 

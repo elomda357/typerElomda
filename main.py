@@ -115,6 +115,12 @@ def arguments(argv):
         help="restart TypeR for each page, harmonize per page to bound memory",
     )
     parser.add_argument("--markers", type=Path, default=DEFAULT_MARKERS)
+    parser.add_argument(
+        "--letter-bands",
+        type=int,
+        metavar="WIDTH",
+        help="opt-in horizontal dialogue proof detector at the given analysis width",
+    )
     parser.add_argument("--config", type=Path, default=DEFAULT_DETECTION)
     parser.add_argument(
         "--debug", action="store_true", help="include full-resolution raw crops"
@@ -382,6 +388,16 @@ def main(argv=None):
                     n: len(lines) for n, lines in pages.items()
                 }
             cfg = settings(args.config)
+            if args.letter_bands is not None:
+                if (
+                    not args.proof
+                    or args.balloons_only
+                    or not 400 <= args.letter_bands <= 1600
+                ):
+                    raise ValueError(
+                        "--letter-bands requires --proof, width 400..1600, without --balloons-only"
+                    )
+                cfg["letter_bands"] = args.letter_bands
             if args.balloons_only:
                 cfg["balloons_only"] = 1
             if args.outlined_notes:

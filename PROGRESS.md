@@ -159,3 +159,14 @@ entries remained in Korean. The initial 30 tests passed with native tests
 enabled. Inspection of all 128 entries led to a further sparse-dialogue probe
 and a penalty for unnecessary stacks of single words. A new complete run is
 required for those changes. See docs/phase2.md for controls and evidence.
+
+### Horizontal Korean proofs and style recovery
+
+Added an opt-in letter-band detector for horizontal, reversed and outlined
+dialogue, a gap search for handwritten notes, DOCX page dividers, Teacher
+prefixes and colour measurements. Studio creates the actual effects, text
+and exports. On the chapter 58 tests the first proof clipped a detached word.
+The row expansion correction removed it. Native exports and editable readback
+were exercised page by page, including the system panel and the glowing line.
+A fresh whole-chapter validation is in progress. Textured regions and artwork
+under notes still need review. No assets are included in the repository.

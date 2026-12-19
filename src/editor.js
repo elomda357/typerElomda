@@ -33,6 +33,7 @@
       const px = Math.floor(sx), py = Math.floor(sy);
       const a = P.bubbleBodyAt(doc,px,py);
       attempts.push(a?areaBox(a):null);
+      if (region.bands && a?.body) return {bounds:region.body,seed:[px,py],native:areaBox(a),restricted:true};
       if (!a || !a.body) continue;
       const [left,top,right,bottom] = areaBox(a);
       if (left>u || top>v || right<x || bottom<y) {
@@ -68,6 +69,12 @@
     if (region.category==="small" && region.evidence==="outlined note") {
       const i=attempts.findIndex(a=>a && a[0]<=u && a[1]<=v && a[2]>=x && a[3]>=y);
       if(i>=0) return {bounds:region.body,seed:seeds[i].map(Math.floor),native:attempts[i],restricted:true};
+    }
+    if (region.bands) {
+      for(const seed of seeds.map(point=>point.map(Math.floor))) {
+        const choice=O.wandAt(...seed,"replace",false); O.deselect();
+        if(choice?.bounds) return {bounds:region.body,seed,native:areaBox(choice.bounds),restricted:true,wand:true};
+      }
     }
     if (region.category==="title") {
       const seed=seeds[0].map(Math.floor);
@@ -130,7 +137,8 @@
           for (let row=top;row<bottom;row++) mask.fill(1,(row-oy)*width+left-ox,(row-oy)*width+right-ox);
         }
       }
-      const grown = M.dilate(mask,width,height,Math.max(2,Math.min(5,Math.round(Math.min(r-l,b-t)*0.10))));
+      const grow=item.region.bands ? (item.appearance?.glow && item.region.category!=="small" ? 17 : 6) : Math.max(2,Math.min(5,Math.round(Math.min(r-l,b-t)*0.10)));
+      const grown = M.dilate(mask,width,height,grow);
       const pieces = M.areasOf(grown,rows(pixels,w,ox,oy,width,height),width,height,link);
       for (const a of pieces) { a.left+=ox; a.top+=oy; }
       ensure(pieces.length,"Native text mask is empty");
@@ -186,10 +194,48 @@
       for (let i=0;i<mask.length;i++) if (blocked[i]) source[i]=0;
       ensure(source.some(Boolean),"No safe dark donors for inpainting");
     }
-    if (item.region.category==="small") {
+    if (item.region.category==="small" && !item.region.bands) {
       for (let i=0;i<mask.length;i++) if (Math.max(data[i*4],data[i*4+1],data[i*4+2])<110 || Math.min(data[i*4],data[i*4+1],data[i*4+2])>225) source[i]=0;
     }
-    const output=await TypeRInpaint.inpaint({data,width,height,mask,source},{},()=>{});
+    if(item.region.bands) {
+      // Keep Studio from sourcing another stroke or a neighbouring spike.
+      const forbidden=new Uint8Array(mask.length);
+      const whiteOnly=item.appearance?.glow && item.region.category!=="small";
+      for(let i=0;i<mask.length;i++) {
+        const r=data[4*i],g=data[4*i+1],b=data[4*i+2];
+        const avoid=item.region.evidence==="gold note" ? Math.min(r,g,b)<198 : whiteOnly ? Math.min(r,g,b)<247 :
+          item.region.evidence!=="dark" && Math.max(r,g,b)<(item.region.category==="small"?104:130);
+        forbidden[i]=mask[i] || avoid ? 1 : 0;
+      }
+      const halo=M.dilate(forbidden,width,height,whiteOnly ? 12 : 6);
+      for(let i=0;i<source.length;i++) if(halo[i]) source[i]=0;
+      ensure(source.some(Boolean),"Insufficient inpaint sample");
+    }
+    // A transparent bubble can straddle a horizontal panel edge. Restrict
+    // native patch search to the corresponding side of a confirmed edge.
+    const cuts=[0];
+    if(item.region.bands && item.region.category!=="small" && width-w>=34){
+      const side=(j,x)=>{
+        let sum=0;
+        for(let i=0;i<10;i++)sum+=data[(j*width+x+i)*4+1];
+        return sum/10;
+      };
+      for(let j=14;j<height-14;j++){
+        const a=side(j,u-13)-side(j-2,u-13);
+        const b=side(j,u+w+3)-side(j-2,u+w+3);
+        if(Math.abs(a)>32 && Math.abs(b)>32 && a*b>0 && j-cuts.at(-1)>22)cuts.push(j);
+      }
+    }
+    cuts.push(height);
+    const output=new Uint8ClampedArray(data);
+    for(let i=1;i<cuts.length;i++){
+      const start=cuts[i-1]*width,end=cuts[i]*width;
+      if(!mask.subarray(start,end).some(Boolean))continue;
+      const tile=await TypeRInpaint.inpaint({data:data.slice(4*start,4*end),width,height:cuts[i]-cuts[i-1],
+        mask:mask.slice(start,end),source:source.slice(start,end)},{},()=>{});
+      ensure(tile?.length===(end-start)*4,"Invalid native inpaint band");
+      output.set(tile,start*4);
+    }
     ensure(output?.length===data.length,"Invalid native inpaint result");
     if (item.region.textured && item.region.evidence==="dark") {
       for (let i=0;i<mask.length;i++) {
@@ -271,7 +317,7 @@
       ts.color={red,green,blue};
     }
     const stroke=item.appearance?.stroke ?
-      {...item.appearance.stroke,enabled:true,position:"outer",opacity:100} : profile?.stroke?.enabled ? structuredClone(profile.stroke) : null;
+      {...item.appearance.stroke,enabled:true,position:"outer",opacity:100} : (item.appearance?.glow || item.region.bands && item.lightOnDark && item.region.evidence==="dark") ? null : profile?.stroke?.enabled ? structuredClone(profile.stroke) : null;
     let original=P.newTextLayer(doc,params,stroke,entry.text);
     // Ask the Studio compositor for another layout if it stranded punctuation.
     // Neither candidate inserts breaks nor edits the source string.
@@ -284,7 +330,7 @@
       const wider=P.newTextLayer(doc,params,stroke,entry.text);
       if (!isolated(wider)) original=wider;
     }
-    if ((settings.shape || settings.fit) && ["bubble","rectangle"].includes(item.region.category)) {
+    if ((settings.shape || settings.fit) && (["bubble","rectangle"].includes(item.region.category) || item.region.bands)) {
       original=typerShapes.choose(doc,item,original,x,y,times);
     }
     const started=performance.now();
@@ -319,7 +365,7 @@
     const [left,top,right,bottom]=item.body.bounds;
     const [xMid,yMid]=item.region.anchor || center(item.body.bounds);
     const rect={left,top,right,bottom,xMid,yMid};
-    const anchored=item.region.group || item.region.textured ||
+    const anchored=item.region.bands || item.region.group || item.region.textured ||
       item.region.category!=="bubble";
     O.deselect();
     O.selectLayer(id);

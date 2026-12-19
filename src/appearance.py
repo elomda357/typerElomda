@@ -9,6 +9,11 @@ def rgb(v):
 
 
 def estimate(image, region):
+    if region.get("bands"):
+        return band_ink(image, region) or {
+            "source": "profile",
+            "reason": "neutral or uncertain ink",
+        }
     left, t, r, b = region["text"]
     x, y = max(0, left - 10), max(0, t - 10)
     a = np.asarray(
@@ -96,4 +101,80 @@ def estimate(image, region):
     # Leave ordinary black/white dialogue under the selected profile.
     if len(result) == 3 and (center.max() < 26 or center.min() > 229):
         return uncertain("neutral ink")
+    return result
+
+
+def band_ink(image, region):
+    """Measure the darkest ink across independent lines, filtering JPEG edge colours."""
+    if region["evidence"] == "gold note":
+        a = np.asarray(image.crop(region["text"]), np.float32)
+        yellow = (
+            (a[:, :, 1] - a[:, :, 2] > 45) & (a[:, :, 0] > 218) & (a[:, :, 1] > 180)
+        )
+        edge = a[(a.max(2) < 166) & (a[:, :, 0] - a[:, :, 2] > 12)]
+        low = a[len(a) // 2 :]
+        if yellow.sum() and len(edge) and (low.min(2) > 218).any():
+            top = rgb(np.median(a[yellow], axis=0))
+            return {
+                "source": "gold note",
+                "fill": top,
+                "gradient": {
+                    "top": top,
+                    "bottom": rgb(np.median(low[low.min(2) > 218], axis=0)),
+                },
+                "glow": {"color": rgb(np.median(edge, axis=0)), "size": 8},
+            }
+    if region["category"] == "small" or region["evidence"] == "dark":
+        return None
+    points = []
+    for span in region["spans"]:
+        a = np.asarray(image.crop(span), np.float32)
+        values = a.mean(2)
+        dark = a[values <= np.percentile(values, 8)]
+        points.append(np.median(dark, axis=0))
+    colors = np.stack(points)
+    center = np.median(colors, axis=0)
+    if np.ptp(center) < 18 or center.max() < 40:
+        return None
+    data = np.asarray(image.crop(region["text"]), np.float32)
+    bright = data.min(2) > 223
+    result = {"source": "line ink", "fill": rgb(center), "samples": len(points)}
+    if (
+        center.min() > 55
+        and center.max() > 148
+        and bright.mean() > 0.12
+        and (np.ptp(data, axis=2) > 39).mean() > 0.32
+    ):
+        # White centres surrounded by a broad, strongly coloured halo.
+        distance = cv.distanceTransform(np.uint8(~bright), cv.DIST_L2, 5)
+        if np.mean(distance > 3) > 0.08:
+            result.update(
+                fill=rgb([255] * 3),
+                glow={
+                    "color": rgb(center),
+                    "size": int(np.clip(np.percentile(distance, 94) * 1.55, 5, 16)),
+                },
+            )
+            return result
+    if (
+        center[2] - center[0] > 110
+        and (np.ptp(data, axis=2) > 40).mean() > 0.55
+        and bright.mean() > 0.05
+    ):
+        result.update(
+            fill=rgb(np.median(data[bright], axis=0)),
+            stroke={"color": rgb(center), "size": 3},
+        )
+        return result
+    if len(colors) > 1:
+        x = np.linspace(0, 1, len(colors))
+        basis = np.stack([1 - x, x], axis=1)
+        stops = np.linalg.lstsq(basis, colors, rcond=None)[0]
+        error = float(np.max(abs(basis @ stops - colors)))
+        if error < 19 and max(abs(stops[0] - stops[1])) >= 17:
+            result["gradient"] = {
+                "top": rgb(stops[0]),
+                "bottom": rgb(stops[1]),
+                "error": round(error, 2),
+            }
     return result

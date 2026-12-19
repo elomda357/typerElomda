@@ -1,0 +1,74 @@
+{
+    "\"\":": [
+        "dialogue",
+        "\"\":"
+    ],
+    "\"\"\":": [
+        "dialogue",
+        "B:"
+    ],
+    "():": [
+        "thought",
+        "():"
+    ],
+    "::": [
+        "shout",
+        "::"
+    ],
+    "[]:": [
+        "narration",
+        "[]:"
+    ],
+    "ST:": [
+        "small",
+        "ST:"
+    ],
+    "OT:": [
+        "outside",
+        "HB:"
+    ],
+    "//:": [
+        "continuation",
+        null
+    ],
+    "B:": [
+        "dialogue",
+        "B:"
+    ],
+    "P:": [
+        "thought",
+        "P:"
+    ],
+    "C:": [
+        "narration",
+        "C:"
+    ],
+    "I:": [
+        "shout",
+        "I:"
+    ],
+    "PH:": [
+        "small",
+        "PH:"
+    ],
+    "HB:": [
+        "outside",
+        "HB:"
+    ],
+    "$$:": [
+        "stress",
+        "$$:"
+    ],
+    "CT:": [
+        "title",
+        "C:"
+    ],
+    "SFX:": [
+        "effect",
+        "SFX:"
+    ],
+    "<>:": [
+        "narration",
+        "<>:"
+    ]
+}

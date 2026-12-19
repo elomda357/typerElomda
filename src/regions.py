@@ -21,6 +21,7 @@ class Region:
     anchor: tuple[float, float] | None = None
     spans: list[Box] | None = None
     textured: bool = False
+    bands: bool = False
 
 
 def overlap(a, b):

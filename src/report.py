@@ -17,7 +17,10 @@ def save_json(path: Path, data):
 
 
 def analyze(im, entries, cfg, folder, debug=False):
-    detected = detect(im, cfg)
+    from .letterbands import locate, associate
+
+    bands = cfg.get("letter_bands")
+    detected = locate(im, bands) if bands else detect(im, cfg)
     if entries and cfg.get("balloons_only") and any(e.kind == "title" for e in entries):
         from .balloons import title_pair
 
@@ -46,7 +49,11 @@ def analyze(im, entries, cfg, folder, debug=False):
         )
         entries, pairs, issues = [], [], []
     else:
-        regions, pairs, issues = match(entries, detected, cfg)
+        regions, pairs, issues = (
+            associate(entries, detected, im, bands)
+            if bands
+            else match(entries, detected, cfg)
+        )
     if (
         entries
         and not pairs
