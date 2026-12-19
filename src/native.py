@@ -127,6 +127,7 @@ def render_batch(args, work, offset, summary, log, font_dir, styles):
             limit=args.shape_candidate_limit,
             prefer=args.prefer_native_default_shape,
             specific=args.style_specific_fit,
+            wideDialogue=args.wide_dialogue,
             minScale=args.min_scale,
             normalScale=args.normal_max_scale,
             sparseScale=args.sparse_max_scale,

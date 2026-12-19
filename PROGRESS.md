@@ -1,5 +1,17 @@
 # Engineering checkpoints
 
+## Optional wide dialogue review
+
+All 41 automated tests passed with Studio, standalone Electron and Korean fonts enabled. Run `python -m unittest discover -s . -v` after setting the three variables documented in the layout guide.
+
+Implemented `--wide-dialogue` on the development branch. The original post-fit pass could shrink text around an overly tall first recommendation. The new option tests the first Studio suggestion at multiple frame heights, checks each one on the real contour, and keeps the prior choice when a better candidate cannot be verified. See [wide dialogue](docs/wide-dialogue.md).
+
+The style reference and the test chapter are different stories. Compared the exact same test script and original images before and after, using the same private detector and profile adapter as the previous proof. The eight-page Studio 0.1.11 run took 150.272 seconds before compression and delivery. All 93 text layers reopened and no changed pixels were found outside the proposed regions. Native masks did not change. The proof remains partial because five captions over artwork are still protected.
+
+- Of 93 placements, 40 changed line breaks, 20 increased in size, 23 decreased and 50 retained their size. The 81 normal and italic blocks used 389 lines instead of 441. Median ink width relative to the body went from 61% to 70%, median height from 53% to 45%. Geometry is a proxy for style, not an assessment of semantic quality.
+- Remaining concerns include very short lines beside foreground art, long translations in small balloons and protected outside lettering. A style reference cannot supply matching coordinates or license a replacement typeface.
+- The CLI option is independent of the private test adapter. The public detector is not validated on arbitrary Chinese chapters. Keep private files and licensed fonts separate. For an equivalent run on other material use the normal command plus `--wide-dialogue` and review before and after exports.
+
 ## Phase 3 · Post-fit layout and deployment
 
 Resumed at 8bafa51. Studio 0.1.11 ran under Xvfb on the same raw Chapter 172 images, DOCX, staged presets and fonts. The first layout pilot took 173.802 s. After enabling automatic host alignment on individual balloons and pre-cleaning color estimation, a fresh run took **176.783 s** wall time, including native exports and automated QA. This excludes private asset bootstrap, manual review, optional compression and network transfer. The previous run took 206.397 s. Every placement was visually checked in contact sheets. Full-resolution comparison crops are available privately.

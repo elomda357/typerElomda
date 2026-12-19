@@ -146,6 +146,39 @@ class NativeTests(unittest.TestCase):
                 methods, {"fillPlain", "fillPlain-gradient", "TypeRInpaint.inpaint"}
             )
 
+    def test_wide_dialogue_preserves_wording_and_connected_bodies(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            page().save(root / "raw.png")
+            lines = ["How could this happen so quickly?", "Ready?", "Wait.", "For me!"]
+            (root / "script.txt").write_text(
+                "\n".join(("B: " if i < 3 else "//: ") + s for i, s in enumerate(lines))
+            )
+            job, qa = self.run_job(
+                root,
+                "--input",
+                str(root / "raw.png"),
+                "--studio-defaults",
+                "--wide-dialogue",
+                "--min-scale",
+                "0.45",
+            )
+            self.assertTrue(qa["settings"]["wideDialogue"])
+            records = json.loads((job / "page-0001/native.json").read_text())
+            self.assertEqual([" ".join(r["lines"]) for r in records], lines)
+            for i, rec in enumerate(records):
+                fit = rec["fit"]
+                self.assertGreaterEqual(fit["finalSlack"], 0)
+                self.assertAlmostEqual(rec["size"], fit["targetSize"], places=2)
+                if i >= 2:
+                    self.assertNotIn("wideDialogue", fit)
+                    continue
+                self.assertEqual(fit["rank"], 1)
+                info = fit["wideDialogue"]
+                self.assertGreater(info["probes"], 0)
+                self.assertLessEqual(info["probes"], 28)
+                self.assertGreaterEqual(rec["size"], 0.91 * info["initialSize"] - 0.001)
+
     def test_external_profile(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -168,7 +168,7 @@
 
   // Only the final, committed face and size calibrate the new recommendation.
   // Never rank suggestions by font size here. A smaller retry asks Studio again.
-  function finish(doc,item,layer) {
+  function finishDefault(doc,item,layer) {
     if(!options.post || !options.shape || !options.prefer || !item.fit) return layer;
     const [l,t,r,b]=item.body.bounds;
     const {cx,cy}=item.room;
@@ -216,6 +216,94 @@
     old.attempts=history;
     old.review="No safe first recommendation within size limits. Earlier native layout retained.";
     return layer;
+  }
+
+  // Ask Studio for the first suggestion at a few different usable heights.
+  // The original outline, margins, font and physical body never change.
+  function wideDialogue(doc,item,seed,baseline) {
+    const [l,t,r,b]=item.body.bounds, w=r-l, h=b-t;
+    const old=item.fit, text=item.entry.text, room=item.room;
+    const measured=style(seed).size;
+    const limit=item.emphasis?options.shoutScale:options.normalScale;
+    const upper=Math.max(measured,Math.floor(item.originalSize*limit));
+    const lower=Math.max(1,Math.ceil(item.originalSize*options.minScale),
+      Math.ceil(style(baseline).size*.91));
+    const base=P.layoutLayer(baseline,doc);
+    const sparse=base.lines.length<=2 && base.box.width/w<.52;
+    const ceiling=sparse ? Math.max(upper,Math.floor(item.originalSize*
+      Math.min(options.sparseScale,options.shoutScale))) : upper;
+    const originalLines=lines(base);
+    const score=(layout,size)=>{
+      const a=layout.box.width/w, d=layout.box.height/h;
+      const n=layout.lines.length;
+      const goal=n===1?.55:n===2?.63:.71;
+      const maxHeight=n<=2?.31:n<=4?.4:.49;
+      const imbalance=Math.max(0,d/Math.max(a,.1)-.66);
+      const widths=layout.lines.map(line=>line.m.inkRight-line.m.inkLeft);
+      const short=n>=3 && widths.at(-1)<.39*Math.max(...widths) ? .12 : 0;
+      return .58*Math.log(size/measured)-Math.abs(a-goal)*1.25-
+        Math.max(0,d-maxHeight)*1.6-imbalance*.38-short;
+    };
+    let best={layer:baseline,score:score(base,style(baseline).size)};
+    const audit={initialLines:originalLines,initialSize:style(baseline).size,probes:0,heightRatio:1};
+    const samples=new Map();
+    for(const factor of [1,.78,.58,.4]){
+      let low=lower,high=ceiling;
+      for(let count=0;low<=high && count<7;count++){
+        const size=count===0 ? Math.max(low,Math.min(high,Math.round(measured))) :
+          Math.floor((low+high)/2);
+        if(!samples.has(size)){
+          const scaled=P.harmonized(seed,doc,{ratio:size/(style(seed).impliedFontSize||measured),x:room.cx,y:room.cy});
+          const layout=P.layoutLayer(scaled,doc), printed=lines(layout);
+          const units=Math.max(...printed.map(s=>engine.visibleWidth(s)));
+          const calibration=units>0?{unitPx:layout.box.width/units,
+            linePx:layout.box.height/(printed.length-1+(/[gjpqyç()]/u.test(text)?.8:.62))}:null;
+          samples.set(size,{scaled,calibration});
+        }
+        const {scaled,calibration}=samples.get(size);
+        const variants=engine.generateTextShapeRVariants(text,{
+          profile:"balanced",limit:options.limit,allowHyphenation:false,width:w,height:h*factor,
+          shapeProfile:item.selectionShape,calibration});
+        const first=variants[0];
+        audit.probes++;
+        if(!first?.text || norm(first.text)!==norm(text)) break;
+        const params=structuredClone(scaled.params), lt=params.layerText;
+        lt.textKey=first.text.replace(/\r?\n/g,"\r");
+        for(const runs of [lt.textStyleRange,lt.paragraphStyleRange]) runs[0].to=lt.textKey.length;
+        lt.textShape=[{textType:"point",orientation:"horizontal"}];
+        const layer=P.centredOn({...seed,params,raster:null},doc,room.cx,room.cy);
+        const layout=P.layoutLayer(layer,doc), output=lines(layout);
+        const m=metrics(layout,room,old.padding+1);
+        if(!m.safe || norm(output.join(" "))!==norm(text) ||
+          (output.length>1 && output.some(s=>/^\p{P}+$/u.test(s)))){
+          high=size-1;
+          continue;
+        }
+        const value=score(layout,size);
+        if(value>best.score+.015) {
+          best={layer,score:value,factor,generated:variants.length,
+            report:{rank:1,nativeScore:first.score,lines:output,size:style(layer).size,
+              safe:true,slack:round(m.slack),widths:m.widths.map(round),iterations:count+1}};
+        }
+        low=size+1;
+        if(output.length===1 && layout.box.width/w>.58) break;
+      }
+      if(originalLines.length===1 && !/\s/u.test(text)) break;
+    }
+    if(best.report){
+      audit.heightRatio=best.factor;
+      item.fit={...old,rank:1,postFit:true,generated:best.generated,
+        candidates:[best.report],targetSize:best.report.size};
+    }
+    item.fit.wideDialogue=audit;
+    return best.layer;
+  }
+
+  function finish(doc,item,layer) {
+    const result=finishDefault(doc,item,layer);
+    if(!options.wideDialogue || !options.fit || !item.fit?.postFit ||
+       item.region.category!=="bubble" || item.region.group || item.region.textured) return result;
+    return wideDialogue(doc,item,layer,result);
   }
 
   function validate(item,layout) {

@@ -10,6 +10,8 @@ class FittingSettingsTests(unittest.TestCase):
         self.assertTrue(args.auto_shape and args.auto_fit and args.qa_crops)
         self.assertTrue(args.style_specific_fit and args.prefer_native_default_shape)
         self.assertEqual(args.shape_candidate_limit, 3)
+        self.assertFalse(args.wide_dialogue)
+        self.assertTrue(arguments(["--doctor", "--wide-dialogue"]).wide_dialogue)
         self.assertLess(args.min_scale, 1)
         self.assertGreater(args.shout_max_scale, args.normal_max_scale)
         args = arguments(

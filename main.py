@@ -136,6 +136,11 @@ def arguments(argv):
     parser.add_argument(
         "--shape-candidate-limit", type=int, choices=(1, 2, 3), default=3
     )
+    parser.add_argument(
+        "--wide-dialogue",
+        action="store_true",
+        help="Compare first TextShapeR suggestions at multiple frame heights for isolated dialogue",
+    )
     parser.add_argument("--sparse-max-scale", type=float, default=1.66)
     parser.add_argument("--normal-max-scale", type=float, default=1.24)
     parser.add_argument("--shout-max-scale", type=float, default=1.90)
