@@ -1,0 +1,22 @@
+{
+  "tile_height": 2048,
+  "overlap": 512,
+  "min_body_fraction": 0.11,
+  "max_body_aspect": 4.5,
+  "min_solidity": 0.68,
+  "min_confidence": 0.68,
+  "row_overlap": 0.45,
+  "neck_ratio": 0.52,
+  "min_core_ratio": 0.16,
+  "max_candidates": 300,
+  "ocr_timeout": 15,
+  "edge_low": 35,
+  "edge_high": 95,
+  "ocr_scale": 1.5,
+  "paper_threshold": 238,
+  "ink_threshold": 170,
+  "dark_threshold": 238,
+  "dark_ink_threshold": 170,
+  "texture_threshold": 150,
+  "texture_ink_threshold": 83
+}

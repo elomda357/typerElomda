@@ -1,0 +1,4 @@
+Pillow==12.2.0
+numpy==2.3.5
+opencv-python-headless==4.13.0.92
+websockets==16.0
