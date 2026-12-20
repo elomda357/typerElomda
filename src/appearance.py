@@ -106,6 +106,16 @@ def estimate(image, region):
 
 def band_ink(image, region):
     """Measure the darkest ink across independent lines, filtering JPEG edge colours."""
+    if region["evidence"] == "shaded":
+        a = np.asarray(image.crop(region["spans"][0]), np.float32)
+        inner = a.max(2) < 70
+        outer = cv.distanceTransform(np.uint8(~inner), cv.DIST_L2, 5)
+        edge = a[(outer > 1) & (outer < 4) & (a.min(2) > 225)]
+        if len(edge) > 50:
+            return {
+                "source": "outlined ink",
+                "stroke": {"color": rgb(np.median(edge, axis=0)), "size": 3},
+            }
     if region["evidence"] == "gold note":
         a = np.asarray(image.crop(region["text"]), np.float32)
         yellow = (

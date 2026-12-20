@@ -8,6 +8,20 @@ import subprocess
 from .assets import FONTS, check, digest, profile_data
 
 
+def folder_styles(document, folder, prefixes):
+    folders = [f for f in document["folders"] if f.get("name") == folder]
+    if len(folders) != 1 or not folders[0].get("id"):
+        raise ValueError("expected one Studio folder named " + folder)
+    local = [s for s in document["styles"] if s.get("folder") == folders[0]["id"]]
+    ids = set()
+    for prefix in prefixes:
+        matches = [s for s in local if prefix in s.get("prefixes", [])]
+        if len(matches) != 1:
+            raise ValueError(f"expected exactly one style in {folder} for {prefix}")
+        ids.add(matches[0]["id"])
+    return sorted(ids)
+
+
 def select(profile, directory, ids, output):
     document = profile_data(profile)
     if not isinstance(document, dict) or not isinstance(document.get("styles"), list):
@@ -67,8 +81,13 @@ if __name__ == "__main__":
     parser.add_argument("font_directory", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("ids", nargs="+")
+    parser.add_argument(
+        "--folder", help="Use exact prefixes as ids within this Studio folder"
+    )
     args = parser.parse_args()
     try:
+        if args.folder:
+            args.ids = folder_styles(profile_data(args.profile), args.folder, args.ids)
         print(
             json.dumps(select(args.profile, args.font_directory, args.ids, args.output))
         )

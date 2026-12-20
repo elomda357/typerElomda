@@ -117,6 +117,23 @@ def region(g, block, k):
     inverse = block[0].mode == "inverse"
     outlined = any(r.mode in ("core", "rim") for r in block)
     rim = any(r.mode == "rim" for r in block)
+    shaded = (
+        outlined
+        and not rim
+        and block[0].mode == "core"
+        and block[-1].mode == "ink"
+        and np.median(
+            g[block[0].y - 4 : block[0].y, block[0].x : block[0].x + block[0].w]
+        )
+        < 170
+        and np.median(
+            g[
+                block[-1].y : block[-1].y + block[-1].h,
+                block[-1].x : block[-1].x + block[-1].w,
+            ]
+        )
+        > 190
+    )
     rows = []
     for a in block:
         if not outlined and not inverse:
@@ -138,6 +155,13 @@ def region(g, block, k):
                     break
         pad = 7 if outlined else 3
         x, y, r, b = a.x - pad, a.y - pad, a.x + a.w + pad, a.y + a.h + pad
+        if shaded and a.mode == "core":
+            # Strong white keylines give a tighter upper boundary than the
+            # surrounding gradient, which can merge with dark characters.
+            white = g[a.y : a.y + a.h, a.x : a.x + a.w] > 229
+            active = np.flatnonzero(white.mean(1) > 0.13)
+            if len(active):
+                y = a.y + int(active[0])
         # Separate punctuation and descenders can be vertically detached.
         if not outlined and not inverse:
             lower = g[b : b + 10, x:r]
@@ -200,7 +224,7 @@ def region(g, block, k):
         [(x0, y0), (x1, y0), (x1, y1), (x0, y1)],
         0.82,
         "bubble",
-        evidence="dark" if inverse else "light",
+        evidence="dark" if inverse else "shaded" if shaded else "light",
         spans=[scale(s) for s in rows],
         textured=bool(textured),
         bands=True,
@@ -444,16 +468,15 @@ def gold_note(crop, k, y0, width):
             continue
         left, t = x - 10, y - 10
         m = np.zeros((h + 52, row[-1][0] - left + 11), np.uint8)
-        cv.ellipse(
-            m,
-            (10 + w // 2, 10 + (h + 26) // 2),
-            (w // 2 + 5, (h + 26) // 2 + 6),
-            0,
-            0,
-            360,
-            1,
-            -1,
+        # Trace only the dark outline and coloured core of the glyph.
+        patch = gray[t : t + h + 52, left : left + w + 20]
+        core = yellow[t : t + h + 52, left : left + w + 20]
+        near = cv.dilate(
+            np.uint8(core), cv.getStructuringElement(cv.MORPH_ELLIPSE, (19, 19))
         )
+        tail = np.zeros_like(near)
+        tail[10 + h : h + 42, 20 : w + 7] = 1
+        m[:, : w + 20] = core | ((near | tail).astype(bool) & (patch < 155))
         for a, j in row:
             cv.circle(m, (a - left, j - t), 6, 1, -1)
         from dataclasses import replace

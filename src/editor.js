@@ -147,7 +147,7 @@
         const [left,top,right,bottom] = item.body.bounds;
         ensure(x1>left && y1>top && x2<right && y2<bottom,"Mask approaches a bubble boundary");
       }
-      item.source = selected.length ? "TypeRTextMask.detect" : ["dark","light"].includes(item.region.evidence) ? "local balloon geometry" : "local OCR";
+      item.source = selected.length ? "TypeRTextMask.detect" : item.region.bands ? "local letter bands" : ["dark","light"].includes(item.region.evidence) ? "local balloon geometry" : "local OCR";
       if (item.region.textured) for (const a of pieces) a.plain=false;
       item.pieces = pieces;
     }
@@ -203,11 +203,11 @@
       const whiteOnly=item.appearance?.glow && item.region.category!=="small";
       for(let i=0;i<mask.length;i++) {
         const r=data[4*i],g=data[4*i+1],b=data[4*i+2];
-        const avoid=item.region.evidence==="gold note" ? Math.min(r,g,b)<198 : whiteOnly ? Math.min(r,g,b)<247 :
+        const avoid=item.region.evidence==="shaded" ? Math.max(r,g,b)-Math.min(r,g,b)>42 || Math.min(r,g,b)<24 : item.region.evidence==="gold note" ? Math.min(r,g,b)<155 || Math.max(r,g,b)-Math.min(r,g,b)>40 : whiteOnly ? Math.min(r,g,b)<247 :
           item.region.evidence!=="dark" && Math.max(r,g,b)<(item.region.category==="small"?104:130);
         forbidden[i]=mask[i] || avoid ? 1 : 0;
       }
-      const halo=M.dilate(forbidden,width,height,whiteOnly ? 12 : 6);
+      const halo=M.dilate(forbidden,width,height,whiteOnly ? 12 : item.region.evidence==="gold note" ? 3 : 6);
       for(let i=0;i<source.length;i++) if(halo[i]) source[i]=0;
       ensure(source.some(Boolean),"Insufficient inpaint sample");
     }
@@ -225,6 +225,10 @@
         const b=side(j,u+w+3)-side(j-2,u+w+3);
         if(Math.abs(a)>32 && Math.abs(b)>32 && a*b>0 && j-cuts.at(-1)>22)cuts.push(j);
       }
+    }
+    if(item.region.evidence==="shaded" && width-w>=42) {
+      cuts.length=1;
+      for(let j=28;j<height-15;j+=28)cuts.push(j);
     }
     cuts.push(height);
     const output=new Uint8ClampedArray(data);

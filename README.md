@@ -130,3 +130,48 @@ After rendering, use the job path printed by the launcher and a new private dest
 This verifies the PNG hashes, PSD headers and crop inventory, then creates separate layered and QA ZIPs in the destination. The PNG archive stays in the original job. Partial jobs return 3 and use the proof prefix. QA ZIPs contain script text and imagery. Keep them private.
 
 See [the 12-page trial](docs/chapter-proof.md) for measured results and rejection criteria.
+
+### Horizontal Korean lettering with a Studio style folder
+
+This proof mode targets long, single-column chapters. Supply a private Studio
+installation, the original Studio export, a directory containing the exact
+licensed faces, the original pages, and the translation. The optional
+`--folder` argument to the staging command resolves prefixes **inside one
+named folder** and rejects missing or ambiguous choices. Use a new staging
+directory each time. The first command below uses the Teacher example.
+
+```bash
+source scripts/env.sh
+.venv/bin/python -m src.stage TypeR_Export.json ./licensed-faces ./staged \
+  --folder teacher '"":' '():' '::' '[]:' 'ST:' '$$:' '<>:'
+.venv/bin/python main.py --input raw.zip --translation script.docx \
+  --markers config/teacher.json --profile staged/profile.json \
+  --fonts staged/faces --typer "$TYPER_BIN" --output output \
+  --letter-bands 800 --proof --isolate-pages --wide-dialogue \
+  --light-on-dark --min-scale .4 --timeout 180
+```
+
+The analysis width is a tuning parameter. It should put the ordinary Korean
+lettering near 35–45 pixels in height. The raw files and exports retain their
+full dimensions. Use a different markers file if your Studio prefixes differ.
+The controller measures horizontal rows and outside notes, orders single-column
+dialogue, estimates ink colours and passes the original profile and geometry
+to Studio. The default automatic effects are estimates from flattened artwork.
+Disable with `--no-source-effects`. Coloured keylines and glow radii use
+heuristics. The controller uses no LLM or hosted recognition service in this mode.
+
+Studio performs the mask dilation, area classification, cleaning, Smart Paste,
+native layout, TextShapeR suggestions, fitting trials, harmonization, final
+Center and export. Center uses a supplied local placement from the row
+envelope when the native body is unreliable. The rectangular overlay is a
+working envelope, not a segmentation of each balloon outline. Page isolation
+runs harmonization separately per page. The PSD is re-opened in Studio for
+text, face, size, position and supported effect checks. It is not a Photoshop
+compatibility test.
+
+Review comparison crops and `matching.json` before publication. This heuristic
+can misread artwork, angled lettering, transparent gradients, detached dots
+and side-by-side panels even if counts match. Notes are only sought between
+two primary entries. An ambiguous gap remains unassigned. Missing primary
+groups stop the edit. Partial exports return status 3. The CLI never requires
+a list of coordinates. The original detection path remains the default.

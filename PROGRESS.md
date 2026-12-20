@@ -168,5 +168,21 @@ prefixes and colour measurements. Studio creates the actual effects, text
 and exports. On the chapter 58 tests the first proof clipped a detached word.
 The row expansion correction removed it. Native exports and editable readback
 were exercised page by page, including the system panel and the glowing line.
-A fresh whole-chapter validation is in progress. Textured regions and artwork
-under notes still need review. No assets are included in the repository.
+The uninterrupted nine-page pass took 265.631 seconds on the test host.
+It used the private Teacher folder, seven faces and page isolation. The run
+produced 117 editable layers. Two subsequent unattended page runs from raw
+inputs improved the shaded speech keyline and the gold note. The selected
+exports retained all 117 layers with a first-ranked fit, including 15 notes,
+13 two-stop gradients, two glows and two inferred strokes. Effect counts can
+overlap. Native PSD readback passed. All 46 tests passed with Studio and
+Electron available. The full run timing excludes additional trials and uploads.
+The current code has not been timed again as a single job after those revisions.
+
+Outstanding visual risks include the ornament behind the gold note, shaded
+balloon texture, small notes on art and translucent panels. The detector
+assumes horizontal lettering and a single reading column. It cannot verify
+semantics from count equality. QA boundaries in this mode are local envelopes.
+Review the README horizontal lettering example. The shared worker still uses
+the earlier balloon-only options, so the new mode must be wired and tested
+separately in the worker, Colab and the optional Discord client. No private
+chapter assets or credentials are included in this repository.
